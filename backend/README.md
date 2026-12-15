@@ -1,5 +1,9 @@
-# DevTracker Backend (Phase 2 — Express + MongoDB)
+# DevTracker Backend (Node.js + Express.js + MongoDB)
 
-This directory is reserved for the Express.js, Node.js, and MongoDB API layer of **DevTracker**.
+## Setup
+```bash
+npm install
+npm run dev
+```
 
-The frontend inside `../frontend` already isolates its API configuration in `frontend/src/services/apiConfig.ts` so Phase 2 backend endpoints (JWT auth, multi-account management, MongoDB models for tasks/habits/schedules/reminders/analytics) can plug in seamlessly.
+Configure `MONGO_URI` in `.env` (see `.env.example`) to point to your local MongoDB instance (`mongodb://127.0.0.1:27017/devtracker`) or MongoDB Atlas connection string.
