@@ -1,7 +1,7 @@
 export function Footer() {
   return (
     <footer className="border-t border-slate-200 bg-white mt-16">
-      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
         <p>&copy; 2026 DevTracker. All Rights Reserved.</p>
 
         <div className="flex flex-wrap items-center justify-center gap-2.5">

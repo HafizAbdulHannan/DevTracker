@@ -2,7 +2,12 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { connectDB, getDbStatus } from './config/db.js';
+import { optionalAuth } from './middleware/authMiddleware.js';
+import authRoutes from './routes/authRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
+import habitRoutes from './routes/habitRoutes.js';
+import calendarRoutes from './routes/calendarRoutes.js';
+import analyticsRoutes from './routes/analyticsRoutes.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -23,7 +28,11 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.use('/api/tasks', taskRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/tasks', optionalAuth, taskRoutes);
+app.use('/api/habits', optionalAuth, habitRoutes);
+app.use('/api/calendar', optionalAuth, calendarRoutes);
+app.use('/api/analytics', optionalAuth, analyticsRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error('[Server Error]', err);

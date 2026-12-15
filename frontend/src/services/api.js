@@ -1,25 +1,98 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const TOKEN_STORAGE_KEY = 'devtracker_auth_token';
+
+export function getStoredToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredToken(token) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearStoredToken() {
+  setStoredToken('');
+}
 
 async function request(path, options = {}) {
+  const token = getStoredToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers,
   });
 
   if (!res.ok) {
     let message = 'Request failed';
+    let code = '';
     try {
       const data = await res.json();
       if (data?.message) message = data.message;
+      if (data?.code) code = data.code;
     } catch {
       // ignore parse error
     }
-    throw new Error(message);
+    const err = new Error(message);
+    err.status = res.status;
+    err.code = code;
+    throw err;
   }
 
   return res.json();
 }
 
+// Auth & Account API
+export function signupUser(payload) {
+  return request('/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function loginUser(payload) {
+  return request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchCurrentUser() {
+  return request('/auth/me');
+}
+
+export function updateUserProfile(payload) {
+  return request('/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deactivateUserAccount() {
+  return request('/auth/deactivate', {
+    method: 'POST',
+  });
+}
+
+export function deleteUserAccount() {
+  return request('/auth/account', {
+    method: 'DELETE',
+  });
+}
+
+// Tasks + Reminders API
 export function fetchTasks() {
   return request('/tasks');
 }
@@ -42,4 +115,45 @@ export function deleteTask(id) {
   return request(`/tasks/${id}`, {
     method: 'DELETE',
   });
+}
+
+// Habits (Adopt / Lose) API
+export function fetchHabits() {
+  return request('/habits');
+}
+
+export function createHabit(payload) {
+  return request('/habits', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleHabitCheckin(id, date) {
+  return request(`/habits/${id}/checkin`, {
+    method: 'PATCH',
+    ...(date ? { body: JSON.stringify({ date }) } : {}),
+  });
+}
+
+export function logHabitSlip(id) {
+  return request(`/habits/${id}/slip`, {
+    method: 'PATCH',
+  });
+}
+
+export function deleteHabit(id) {
+  return request(`/habits/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// Calendar & Analytics API
+export function fetchCalendar(month) {
+  const query = month ? `?month=${encodeURIComponent(month)}` : '';
+  return request(`/calendar${query}`);
+}
+
+export function fetchAnalytics() {
+  return request('/analytics');
 }

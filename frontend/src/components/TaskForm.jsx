@@ -1,12 +1,22 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Bell, Calendar, ChevronDown, ChevronUp, Flag, Plus } from 'lucide-react';
+import {
+  createDefaultReminder,
+  formatLocalDateISO,
+  formatReminderLabel,
+} from '../utils/reminders.js';
+import { ReminderControls } from './ReminderControls.jsx';
 
 const CATEGORIES = ['Coding', 'Study', 'Habit', 'Work', 'Personal'];
 
 export function TaskForm({ onAddTask, submitting }) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Coding');
+  const [priority, setPriority] = useState('medium');
   const [targetMinutes, setTargetMinutes] = useState(30);
+  const [scheduledDate, setScheduledDate] = useState(() => formatLocalDateISO());
+  const [reminder, setReminder] = useState(() => createDefaultReminder('off'));
+  const [showSchedule, setShowSchedule] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -14,36 +24,89 @@ export function TaskForm({ onAddTask, submitting }) {
     await onAddTask({
       title: title.trim(),
       category,
+      priority,
+      scheduledDate,
       targetMinutes: Math.max(1, Number(targetMinutes) || 30),
+      reminder,
     });
     setTitle('');
+    setReminder(createDefaultReminder('off'));
+    setShowSchedule(false);
   };
 
   return (
     <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-5 space-y-3.5">
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+      {/* Row 1: Primary Task Input + Schedule Trigger + Submit */}
+      <div className="flex flex-col sm:flex-row gap-2.5">
         <input
           type="text"
           required
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="What are you tracking today? (e.g. Build Express auth routes)"
-          className="sm:col-span-6 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+          placeholder="Add a task to track (e.g. Build auth middleware, Solve 2 LeetCode problems)..."
+          className="flex-1 rounded-xl input-clean px-4 py-2.5 text-sm placeholder:text-slate-400"
         />
 
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowSchedule((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold cursor-pointer transition-colors ${
+              reminder.enabled || showSchedule
+                ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
+            }`}
+          >
+            <Bell className="h-3.5 w-3.5" />
+            <span>{reminder.enabled ? formatReminderLabel(reminder, scheduledDate) : 'Reminder'}</span>
+            {showSchedule ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-xs shadow-blue-600/20"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Add Task</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Row 2: Clean Metadata Controls */}
+      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+          aria-label="Task category"
+          className="sm:col-span-3 rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-700"
         >
           {CATEGORIES.map((c) => (
             <option key={c} value={c}>
-              {c}
+              Category: {c}
             </option>
           ))}
         </select>
 
-        <div className="sm:col-span-2 relative">
+        <div className="sm:col-span-3 relative">
+          <Flag className="pointer-events-none h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value)}
+            aria-label="Task priority"
+            className="w-full rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-700"
+          >
+            <option value="high">High Priority</option>
+            <option value="medium">Medium Priority</option>
+            <option value="low">Low Priority</option>
+          </select>
+        </div>
+
+        <div className="sm:col-span-3 relative">
           <input
             type="number"
             min={1}
@@ -51,22 +114,56 @@ export function TaskForm({ onAddTask, submitting }) {
             value={targetMinutes}
             onChange={(e) => setTargetMinutes(e.target.value)}
             aria-label="Target minutes"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-3.5 pr-11 py-2.5 text-sm font-mono-code text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+            className="w-full rounded-xl input-clean pl-3 pr-14 py-2 text-xs font-mono-code text-slate-800"
           />
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
-            min
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+            min goal
           </span>
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Add</span>
-        </button>
+        <div className="sm:col-span-3 relative">
+          <Calendar className="pointer-events-none h-3.5 w-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="date"
+            value={scheduledDate}
+            onChange={(e) => setScheduledDate(e.target.value)}
+            aria-label="Scheduled date"
+            className="w-full rounded-xl input-clean pl-8 pr-2.5 py-2 text-xs font-mono-code text-slate-700"
+          />
+        </div>
       </div>
+
+      {/* Row 3: Expandable Advanced Reminder Builder */}
+      {showSchedule ? (
+        <ReminderControls
+          value={reminder}
+          onChange={setReminder}
+          scheduledDate={scheduledDate}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+          <span>Quick reminder:</span>
+          {[
+            { label: 'Daily 09:00', preset: 'daily' },
+            { label: 'Every 2 hrs', preset: 'every-2h' },
+            { label: 'Mon → Mon', preset: 'mon-to-mon' },
+            { label: 'Mon – Fri', preset: 'weekdays' },
+            { label: 'Weekly', preset: 'weekly' },
+          ].map((item) => (
+            <button
+              key={item.preset}
+              type="button"
+              onClick={() => {
+                setReminder(createDefaultReminder(item.preset));
+                setShowSchedule(true);
+              }}
+              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 cursor-pointer transition-colors"
+            >
+              + {item.label}
+            </button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }
