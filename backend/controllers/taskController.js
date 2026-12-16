@@ -14,6 +14,13 @@ function offsetDateISO(daysDelta) {
   return formatLocalDateISO(d);
 }
 
+function pastTimestampISO(daysAgo) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  d.setHours(9, 0, 0, 0);
+  return d.toISOString();
+}
+
 const VALID_REMINDER_TYPES = [
   'once',
   'daily',
@@ -75,11 +82,13 @@ function normalizeReminder(input, fallback = {}) {
 function buildSeedTasks(ownerId, prefix) {
   const today = formatLocalDateISO();
   return [
+    // --- Timed Tasks (with timer, remaining time & Done/Failed workflow) ---
     {
       _id: `${prefix}-1`,
       userId: ownerId,
       title: 'Build DevTracker REST API Endpoints',
       category: 'Coding',
+      taskType: 'timed',
       priority: 'high',
       scheduledDate: today,
       targetMinutes: 60,
@@ -98,7 +107,7 @@ function buildSeedTasks(ownerId, prefix) {
       },
       reminderTime: '10:00',
       reminderEnabled: true,
-      createdAt: new Date(Date.now() - 3600 * 1000 * 5).toISOString(),
+      createdAt: pastTimestampISO(5),
       updatedAt: new Date().toISOString(),
     },
     {
@@ -106,6 +115,7 @@ function buildSeedTasks(ownerId, prefix) {
       userId: ownerId,
       title: 'Practice DSA & Problem Solving',
       category: 'Study',
+      taskType: 'timed',
       priority: 'high',
       scheduledDate: today,
       targetMinutes: 45,
@@ -124,7 +134,7 @@ function buildSeedTasks(ownerId, prefix) {
       },
       reminderTime: '19:30',
       reminderEnabled: true,
-      createdAt: new Date(Date.now() - 3600 * 1000 * 3).toISOString(),
+      createdAt: pastTimestampISO(6),
       updatedAt: new Date().toISOString(),
     },
     {
@@ -132,6 +142,7 @@ function buildSeedTasks(ownerId, prefix) {
       userId: ownerId,
       title: 'Review Pull Requests & Write Unit Tests',
       category: 'Work',
+      taskType: 'timed',
       priority: 'medium',
       scheduledDate: today,
       targetMinutes: 30,
@@ -150,7 +161,7 @@ function buildSeedTasks(ownerId, prefix) {
       },
       reminderTime: '15:00',
       reminderEnabled: true,
-      createdAt: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
+      createdAt: pastTimestampISO(4),
       updatedAt: new Date().toISOString(),
     },
     {
@@ -158,6 +169,7 @@ function buildSeedTasks(ownerId, prefix) {
       userId: ownerId,
       title: 'Daily 30-Minute Walk & Stretch',
       category: 'Habit',
+      taskType: 'timed',
       priority: 'medium',
       scheduledDate: today,
       targetMinutes: 30,
@@ -176,7 +188,7 @@ function buildSeedTasks(ownerId, prefix) {
       },
       reminderTime: '18:00',
       reminderEnabled: true,
-      createdAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      createdAt: pastTimestampISO(6),
       updatedAt: new Date().toISOString(),
     },
     {
@@ -184,6 +196,7 @@ function buildSeedTasks(ownerId, prefix) {
       userId: ownerId,
       title: 'Weekly Sprint Review & Git Push',
       category: 'Work',
+      taskType: 'timed',
       priority: 'low',
       scheduledDate: offsetDateISO(1),
       targetMinutes: 30,
@@ -202,7 +215,115 @@ function buildSeedTasks(ownerId, prefix) {
       },
       reminderTime: '09:00',
       reminderEnabled: true,
-      createdAt: new Date(Date.now() - 3600 * 1000 * 6).toISOString(),
+      createdAt: pastTimestampISO(10),
+      updatedAt: new Date().toISOString(),
+    },
+    // --- Untimed Daily Routine Tasks (no fixed time; daily checkbox + full history) ---
+    {
+      _id: `${prefix}-daily-1`,
+      userId: ownerId,
+      title: 'Push At Least 1 Meaningful Git Commit',
+      category: 'Coding',
+      taskType: 'daily',
+      priority: 'high',
+      scheduledDate: today,
+      targetMinutes: 0,
+      spentMinutes: 0,
+      completed: false,
+      status: 'active',
+      completedDates: [
+        offsetDateISO(-13),
+        offsetDateISO(-12),
+        offsetDateISO(-10),
+        offsetDateISO(-9),
+        offsetDateISO(-8),
+        offsetDateISO(-6),
+        offsetDateISO(-5),
+        offsetDateISO(-3),
+        offsetDateISO(-2),
+        offsetDateISO(-1),
+      ],
+      failedDates: [],
+      reminder: {
+        enabled: false,
+        type: 'daily',
+        time: '21:00',
+        intervalHours: 2,
+        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        sound: true,
+      },
+      reminderTime: '',
+      reminderEnabled: false,
+      createdAt: pastTimestampISO(14),
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      _id: `${prefix}-daily-2`,
+      userId: ownerId,
+      title: 'Read Technical Documentation or 10 Book Pages',
+      category: 'Study',
+      taskType: 'daily',
+      priority: 'medium',
+      scheduledDate: today,
+      targetMinutes: 0,
+      spentMinutes: 0,
+      completed: false,
+      status: 'active',
+      completedDates: [
+        offsetDateISO(-11),
+        offsetDateISO(-9),
+        offsetDateISO(-7),
+        offsetDateISO(-6),
+        offsetDateISO(-4),
+        offsetDateISO(-2),
+        offsetDateISO(-1),
+      ],
+      failedDates: [],
+      reminder: {
+        enabled: false,
+        type: 'daily',
+        time: '20:00',
+        intervalHours: 2,
+        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        sound: true,
+      },
+      reminderTime: '',
+      reminderEnabled: false,
+      createdAt: pastTimestampISO(12),
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      _id: `${prefix}-daily-3`,
+      userId: ownerId,
+      title: 'Drink 8 Glasses of Water & Avoid Junk',
+      category: 'Personal',
+      taskType: 'daily',
+      priority: 'low',
+      scheduledDate: today,
+      targetMinutes: 0,
+      spentMinutes: 0,
+      completed: false,
+      status: 'active',
+      completedDates: [
+        offsetDateISO(-9),
+        offsetDateISO(-8),
+        offsetDateISO(-7),
+        offsetDateISO(-5),
+        offsetDateISO(-3),
+        offsetDateISO(-1),
+      ],
+      failedDates: [],
+      reminder: {
+        enabled: false,
+        type: 'daily',
+        time: '18:00',
+        intervalHours: 2,
+        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        sound: true,
+      },
+      reminderTime: '',
+      reminderEnabled: false,
+      createdAt: pastTimestampISO(10),
       updatedAt: new Date().toISOString(),
     },
   ];
@@ -217,11 +338,19 @@ let memoryTasks = [
 export async function getAllTasksRaw(ownerId = 'guest') {
   if (getDbStatus() === 'mongodb') {
     const docs = await Task.find({ userId: ownerId }).sort({ createdAt: -1 }).lean();
-    return docs.map((d) => ({ ...d, status: getTaskStatus(d) }));
+    return docs.map((d) => ({
+      ...d,
+      taskType: d.taskType === 'daily' ? 'daily' : 'timed',
+      status: getTaskStatus(d),
+    }));
   }
   return memoryTasks
     .filter((t) => (t.userId || 'guest') === ownerId)
-    .map((t) => ({ ...t, status: getTaskStatus(t) }));
+    .map((t) => ({
+      ...t,
+      taskType: t.taskType === 'daily' ? 'daily' : 'timed',
+      status: getTaskStatus(t),
+    }));
 }
 
 export async function deleteAllTasksForUser(ownerId) {
@@ -233,15 +362,16 @@ export async function deleteAllTasksForUser(ownerId) {
 }
 
 function computeSummary(tasks) {
-  const totalTasks = tasks.length;
-  const completedTasks = tasks.filter((t) => getTaskStatus(t) === 'completed').length;
-  const failedTasks = tasks.filter((t) => getTaskStatus(t) === 'failed').length;
-  const activeTasks = tasks.filter((t) => getTaskStatus(t) === 'active').length;
+  const timedTasks = tasks.filter((t) => t.taskType !== 'daily');
+  const totalTasks = timedTasks.length;
+  const completedTasks = timedTasks.filter((t) => getTaskStatus(t) === 'completed').length;
+  const failedTasks = timedTasks.filter((t) => getTaskStatus(t) === 'failed').length;
+  const activeTasks = timedTasks.filter((t) => getTaskStatus(t) === 'active').length;
   const activeReminders = tasks.filter(
     (t) => getTaskStatus(t) === 'active' && (t.reminder?.enabled || t.reminderEnabled)
   ).length;
-  const totalMinutesSpent = tasks.reduce((sum, t) => sum + (Number(t.spentMinutes) || 0), 0);
-  const totalMinutesTarget = tasks.reduce((sum, t) => sum + (Number(t.targetMinutes) || 0), 0);
+  const totalMinutesSpent = timedTasks.reduce((sum, t) => sum + (Number(t.spentMinutes) || 0), 0);
+  const totalMinutesTarget = timedTasks.reduce((sum, t) => sum + (Number(t.targetMinutes) || 0), 0);
 
   const completionRatio = totalTasks > 0 ? completedTasks / totalTasks : 0;
   const timeRatio = totalMinutesTarget > 0 ? Math.min(1, totalMinutesSpent / totalMinutesTarget) : 0;
@@ -252,6 +382,7 @@ function computeSummary(tasks) {
     activeTasks,
     completedTasks,
     failedTasks,
+    dailyTasksCount: tasks.filter((t) => t.taskType === 'daily').length,
     activeReminders,
     totalMinutesSpent,
     totalMinutesTarget,
@@ -280,6 +411,7 @@ export async function createTask(req, res, next) {
     const {
       title,
       category = 'Coding',
+      taskType = 'timed',
       priority = 'medium',
       scheduledDate,
       targetMinutes = 30,
@@ -292,24 +424,38 @@ export async function createTask(req, res, next) {
       return res.status(400).json({ message: 'Task title is required.' });
     }
 
-    const cleanTarget = Math.max(1, Math.min(600, Number(targetMinutes) || 30));
+    const cleanType = taskType === 'daily' ? 'daily' : 'timed';
+    const cleanTarget =
+      cleanType === 'daily' ? 0 : Math.max(1, Math.min(600, Number(targetMinutes) || 30));
     const cleanDate =
       scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(String(scheduledDate))
         ? String(scheduledDate)
         : formatLocalDateISO();
 
-    const normalizedReminder = normalizeReminder(
-      reminder || {
-        enabled: reminderEnabled !== undefined ? Boolean(reminderEnabled) : Boolean(reminderTime),
-        type: 'daily',
-        time: reminderTime || '09:00',
-      }
-    );
+    const normalizedReminder =
+      cleanType === 'daily' && !reminder?.enabled && !reminderEnabled
+        ? {
+            enabled: false,
+            type: 'daily',
+            time: '20:00',
+            intervalHours: 2,
+            daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+            sound: true,
+          }
+        : normalizeReminder(
+            reminder || {
+              enabled:
+                reminderEnabled !== undefined ? Boolean(reminderEnabled) : Boolean(reminderTime),
+              type: 'daily',
+              time: reminderTime || '09:00',
+            }
+          );
 
     const payload = {
       userId: ownerId,
       title: String(title).trim(),
       category,
+      taskType: cleanType,
       priority: ['low', 'medium', 'high'].includes(priority) ? priority : 'medium',
       scheduledDate: cleanDate,
       targetMinutes: cleanTarget,
@@ -329,7 +475,7 @@ export async function createTask(req, res, next) {
     }
 
     const created = {
-      _id: `mem-${Date.now()}`,
+      _id: cleanType === 'daily' ? `daily-${Date.now()}` : `mem-${Date.now()}`,
       ...payload,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -341,9 +487,76 @@ export async function createTask(req, res, next) {
   }
 }
 
-function applyStatusTransition(current, { status, completed, toggleDate, today }) {
+function applyStatusTransition(current, { status, completed, toggleDate, dateStatus, today }) {
   const completedSet = new Set(current.completedDates || []);
   const failedSet = new Set(current.failedDates || []);
+  const isUntimedDaily = current.taskType === 'daily';
+
+  // Explicit per-date Tick ('completed') / Cross ('failed') / Clear ('none') action
+  if (dateStatus && dateStatus.date && /^\d{4}-\d{2}-\d{2}$/.test(String(dateStatus.date))) {
+    const targetDay = String(dateStatus.date);
+    const state = dateStatus.state;
+
+    if (state === 'completed') {
+      completedSet.add(targetDay);
+      failedSet.delete(targetDay);
+    } else if (state === 'failed') {
+      failedSet.add(targetDay);
+      completedSet.delete(targetDay);
+    } else {
+      completedSet.delete(targetDay);
+      failedSet.delete(targetDay);
+    }
+
+    if (isUntimedDaily) {
+      return {
+        status: 'active',
+        completed: false,
+        completedDates: Array.from(completedSet).sort(),
+        failedDates: Array.from(failedSet).sort(),
+      };
+    }
+
+    let nextStatus = getTaskStatus(current);
+    let nextCompleted = nextStatus === 'completed';
+    if (targetDay === today) {
+      if (state === 'completed') {
+        nextStatus = 'completed';
+        nextCompleted = true;
+      } else if (state === 'failed') {
+        nextStatus = 'failed';
+        nextCompleted = false;
+      } else {
+        nextStatus = 'active';
+        nextCompleted = false;
+      }
+    }
+
+    return {
+      status: nextStatus,
+      completed: nextCompleted,
+      completedDates: Array.from(completedSet).sort(),
+      failedDates: Array.from(failedSet).sort(),
+    };
+  }
+
+  // For untimed daily routine tasks, toggling a date only checks/unchecks that date
+  // while keeping the recurring daily task permanently active on the Dashboard.
+  if (isUntimedDaily && toggleDate) {
+    if (completedSet.has(toggleDate)) {
+      completedSet.delete(toggleDate);
+    } else {
+      completedSet.add(toggleDate);
+      failedSet.delete(toggleDate);
+    }
+    return {
+      status: 'active',
+      completed: false,
+      completedDates: Array.from(completedSet).sort(),
+      failedDates: Array.from(failedSet).sort(),
+    };
+  }
+
   let nextStatus = getTaskStatus(current);
   let nextCompleted = nextStatus === 'completed';
 
@@ -404,6 +617,7 @@ export async function updateTask(req, res, next) {
     const {
       title,
       category,
+      taskType,
       priority,
       scheduledDate,
       targetMinutes,
@@ -412,6 +626,7 @@ export async function updateTask(req, res, next) {
       completed,
       status,
       toggleDate,
+      dateStatus,
       reminder,
       reminderTime,
       reminderEnabled,
@@ -425,20 +640,37 @@ export async function updateTask(req, res, next) {
 
       if (title !== undefined) existing.title = String(title).trim();
       if (category !== undefined) existing.category = category;
+      if (taskType !== undefined && ['timed', 'daily'].includes(taskType)) {
+        existing.taskType = taskType;
+      }
       if (priority !== undefined && ['low', 'medium', 'high'].includes(priority)) {
         existing.priority = priority;
       }
       if (scheduledDate !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(scheduledDate))) {
         existing.scheduledDate = String(scheduledDate);
       }
-      if (targetMinutes !== undefined) existing.targetMinutes = Math.max(1, Number(targetMinutes) || 30);
+      if (targetMinutes !== undefined) {
+        existing.targetMinutes =
+          existing.taskType === 'daily' ? 0 : Math.max(1, Number(targetMinutes) || 30);
+      }
       if (spentMinutes !== undefined) existing.spentMinutes = Math.max(0, Number(spentMinutes) || 0);
       if (addMinutes !== undefined) {
         existing.spentMinutes = Math.max(0, existing.spentMinutes + (Number(addMinutes) || 0));
       }
 
-      if (status !== undefined || completed !== undefined || toggleDate !== undefined) {
-        const nextState = applyStatusTransition(existing, { status, completed, toggleDate, today });
+      if (
+        status !== undefined ||
+        completed !== undefined ||
+        toggleDate !== undefined ||
+        dateStatus !== undefined
+      ) {
+        const nextState = applyStatusTransition(existing, {
+          status,
+          completed,
+          toggleDate,
+          dateStatus,
+          today,
+        });
         existing.status = nextState.status;
         existing.completed = nextState.completed;
         existing.completedDates = nextState.completedDates;
@@ -467,6 +699,11 @@ export async function updateTask(req, res, next) {
     if (idx === -1) return res.status(404).json({ message: 'Task not found.' });
 
     const current = memoryTasks[idx];
+    const nextType =
+      taskType !== undefined && ['timed', 'daily'].includes(taskType)
+        ? taskType
+        : current.taskType || 'timed';
+
     const nextSpent =
       addMinutes !== undefined
         ? Math.max(0, current.spentMinutes + (Number(addMinutes) || 0))
@@ -475,8 +712,14 @@ export async function updateTask(req, res, next) {
         : current.spentMinutes;
 
     const nextState =
-      status !== undefined || completed !== undefined || toggleDate !== undefined
-        ? applyStatusTransition(current, { status, completed, toggleDate, today })
+      status !== undefined ||
+      completed !== undefined ||
+      toggleDate !== undefined ||
+      dateStatus !== undefined
+        ? applyStatusTransition(
+            { ...current, taskType: nextType },
+            { status, completed, toggleDate, dateStatus, today }
+          )
         : {
             status: getTaskStatus(current),
             completed: current.completed,
@@ -500,6 +743,7 @@ export async function updateTask(req, res, next) {
       ...current,
       title: title !== undefined ? String(title).trim() : current.title,
       category: category !== undefined ? category : current.category,
+      taskType: nextType,
       priority:
         priority !== undefined && ['low', 'medium', 'high'].includes(priority)
           ? priority
@@ -510,7 +754,9 @@ export async function updateTask(req, res, next) {
           : current.scheduledDate,
       targetMinutes:
         targetMinutes !== undefined
-          ? Math.max(1, Number(targetMinutes) || 30)
+          ? nextType === 'daily'
+            ? 0
+            : Math.max(1, Number(targetMinutes) || 30)
           : current.targetMinutes,
       status: nextState.status,
       completed: nextState.completed,

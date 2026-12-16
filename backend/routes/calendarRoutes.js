@@ -5,6 +5,10 @@ import { getAllHabitsRaw } from '../controllers/habitController.js';
 const router = Router();
 
 function taskAppliesToDay(task, isoDate, weekday) {
+  if (task.taskType === 'daily') {
+    const createdISO = task.createdAt ? String(task.createdAt).slice(0, 10) : '';
+    return !createdISO || isoDate >= createdISO || (task.completedDates || []).includes(isoDate);
+  }
   if (task.scheduledDate === isoDate) return true;
   if ((task.completedDates || []).includes(isoDate)) return true;
   if ((task.failedDates || []).includes(isoDate)) return true;

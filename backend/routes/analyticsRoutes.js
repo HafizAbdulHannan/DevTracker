@@ -15,10 +15,17 @@ function getTaskStatus(task) {
 }
 
 function isPermanentTask(task) {
-  return Boolean(task?.reminder?.enabled && PERMANENT_TYPES.includes(task.reminder.type));
+  return (
+    task?.taskType === 'daily' ||
+    Boolean(task?.reminder?.enabled && PERMANENT_TYPES.includes(task.reminder.type))
+  );
 }
 
 function taskScheduledForDay(task, isoDate, weekday) {
+  if (task.taskType === 'daily') {
+    const createdISO = task.createdAt ? String(task.createdAt).slice(0, 10) : '';
+    return !createdISO || isoDate >= createdISO || (task.completedDates || []).includes(isoDate);
+  }
   if (task.scheduledDate === isoDate) return true;
   if ((task.completedDates || []).includes(isoDate)) return true;
   if ((task.failedDates || []).includes(isoDate)) return true;
@@ -35,6 +42,7 @@ function taskScheduledForDay(task, isoDate, weekday) {
 }
 
 function permanentTaskAppliesToWeekday(task, weekday) {
+  if (task?.taskType === 'daily') return true;
   const rem = task.reminder;
   if (!rem || !rem.enabled) return false;
   if (rem.type === 'daily' || rem.type === 'interval') return true;
@@ -121,8 +129,10 @@ router.get('/', async (req, res, next) => {
       let expectedDays = 0;
       let completedDays = 0;
       let failedDays = 0;
+      const createdISO = task.createdAt ? String(task.createdAt).slice(0, 10) : '';
 
       for (const day of last14Days) {
+        if (task.taskType === 'daily' && createdISO && day.iso < createdISO) continue;
         if (!permanentTaskAppliesToWeekday(task, day.weekday)) continue;
         expectedDays += 1;
         if ((task.completedDates || []).includes(day.iso)) completedDays += 1;
@@ -137,6 +147,7 @@ router.get('/', async (req, res, next) => {
       const compSet = new Set(task.completedDates || []);
       for (let i = last14Days.length - 1; i >= 0; i--) {
         const day = last14Days[i];
+        if (task.taskType === 'daily' && createdISO && day.iso < createdISO) break;
         if (!permanentTaskAppliesToWeekday(task, day.weekday)) continue;
         if (compSet.has(day.iso)) {
           streak += 1;
@@ -153,8 +164,9 @@ router.get('/', async (req, res, next) => {
         id: String(task._id),
         title: task.title,
         category: task.category,
+        taskType: task.taskType || 'timed',
         priority: task.priority || 'medium',
-        scheduleType: task.reminder?.type || 'daily',
+        scheduleType: task.taskType === 'daily' ? 'daily-anytime' : task.reminder?.type || 'daily',
         reminder: task.reminder,
         completedDays,
         failedDays,

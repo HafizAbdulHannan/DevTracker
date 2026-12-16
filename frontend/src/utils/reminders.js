@@ -166,8 +166,30 @@ export function createDefaultReminder(preset = 'off') {
  * Mirrors backend/routes/calendarRoutes.js so the Calendar side panel
  * always displays the exact tasks counted for any given calendar day.
  */
+export function getTaskCreatedISO(task) {
+  const candidates = [];
+  if (task?.createdAt) {
+    const parsed = new Date(task.createdAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      candidates.push(formatLocalDateISO(parsed));
+    }
+  }
+  if (task?.scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(task.scheduledDate)) {
+    candidates.push(task.scheduledDate);
+  }
+  for (const d of task?.completedDates || []) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) candidates.push(d);
+  }
+  if (candidates.length === 0) return formatLocalDateISO();
+  return candidates.sort()[0];
+}
+
 export function taskAppliesToDate(task, isoDate) {
   if (!task || !isoDate) return false;
+  if (task.taskType === 'daily') {
+    const createdISO = getTaskCreatedISO(task);
+    return isoDate >= createdISO || (task.completedDates || []).includes(isoDate);
+  }
   if (task.scheduledDate === isoDate) return true;
   if ((task.completedDates || []).includes(isoDate)) return true;
   if ((task.failedDates || []).includes(isoDate)) return true;

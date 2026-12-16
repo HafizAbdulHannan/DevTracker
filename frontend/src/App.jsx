@@ -30,6 +30,8 @@ import { TaskForm } from './components/TaskForm.jsx';
 import { TaskItem } from './components/TaskItem.jsx';
 import { HabitSection } from './components/HabitSection.jsx';
 import { AnalyticsView } from './components/AnalyticsView.jsx';
+import { DailyRoutineSection } from './components/DailyRoutineSection.jsx';
+import { DailyTaskHistoryModal } from './components/DailyTaskHistoryModal.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
 import { AccountModal } from './components/AccountModal.jsx';
 import { Footer } from './components/Footer.jsx';
@@ -44,9 +46,8 @@ import {
 
 const SECTION_META = {
   dashboard: {
-    title: "Today's Dashboard",
-    subtitle:
-      "Only today's active tasks appear here with live remaining time and progress. Completed and failed tasks automatically move to the Tasks section.",
+    title: 'Dashboard',
+    subtitle: 'Stay consistent — track your daily focus and routines in one clean workspace.',
   },
   tasks: {
     title: 'All Tasks & Schedules',
@@ -78,6 +79,7 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [historyTaskId, setHistoryTaskId] = useState(null);
   const [statusNotice, setStatusNotice] = useState('');
 
   const [tasks, setTasks] = useState([]);
@@ -340,6 +342,15 @@ export default function App() {
     }
   };
 
+  const handleSetTaskDateStatus = async (taskId, date, state) => {
+    try {
+      await updateTask(taskId, { dateStatus: { date, state } });
+      await loadAll();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   const handleAddMinutes = async (taskId, minutes) => {
     try {
       await updateTask(taskId, { addMinutes: minutes });
@@ -457,24 +468,58 @@ export default function App() {
   };
 
   const todayISO = formatLocalDateISO();
+  const yesterdayISO = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return formatLocalDateISO(d);
+  }, [todayISO]);
+
   const todayTasksAll = useMemo(
     () =>
       tasks.filter(
-        (t) => taskAppliesToDate(t, todayISO) || (t.failedDates || []).includes(todayISO)
+        (t) =>
+          t.taskType !== 'daily' &&
+          (taskAppliesToDate(t, todayISO) || (t.failedDates || []).includes(todayISO))
       ),
     [tasks, todayISO]
   );
 
-  const todayActiveCount = useMemo(
-    () => todayTasksAll.filter((t) => getTaskStatus(t) === 'active').length,
-    [todayTasksAll]
+  const dailyTasksList = useMemo(
+    () => tasks.filter((t) => t.taskType === 'daily'),
+    [tasks]
   );
 
+  const todayActiveCount = useMemo(
+    () =>
+      todayTasksAll.filter((t) => getTaskStatus(t) === 'active').length +
+      dailyTasksList.filter(
+        (t) =>
+          !(t.completedDates || []).includes(todayISO) &&
+          !(t.failedDates || []).includes(todayISO)
+      ).length,
+    [todayTasksAll, dailyTasksList, todayISO]
+  );
+
+  // Dashboard KPI Summary: strictly Today's Timer Tasks + Daily Routine Tasks + Yesterday's Consistency
   const todaySummary = useMemo(() => {
-    const totalTasks = todayTasksAll.length;
-    const completedTasks = todayTasksAll.filter((t) => getTaskStatus(t) === 'completed').length;
-    const failedTasks = todayTasksAll.filter((t) => getTaskStatus(t) === 'failed').length;
-    const activeReminders = todayTasksAll.filter(
+    const timedTotal = todayTasksAll.length;
+    const timedCompleted = todayTasksAll.filter((t) => getTaskStatus(t) === 'completed').length;
+    const timedFailed = todayTasksAll.filter((t) => getTaskStatus(t) === 'failed').length;
+
+    const dailyTotal = dailyTasksList.length;
+    const dailyCompleted = dailyTasksList.filter((t) =>
+      (t.completedDates || []).includes(todayISO)
+    ).length;
+    const dailyFailed = dailyTasksList.filter(
+      (t) =>
+        !(t.completedDates || []).includes(todayISO) && (t.failedDates || []).includes(todayISO)
+    ).length;
+
+    const totalTasks = timedTotal + dailyTotal;
+    const completedTasks = timedCompleted + dailyCompleted;
+    const failedTasks = timedFailed + dailyFailed;
+
+    const activeReminders = [...todayTasksAll, ...dailyTasksList].filter(
       (t) => getTaskStatus(t) === 'active' && getNormalizedReminder(t).enabled
     ).length;
 
@@ -493,7 +538,20 @@ export default function App() {
     const completionRatio = totalTasks > 0 ? completedTasks / totalTasks : 0;
     const timeRatio =
       totalMinutesTarget > 0 ? Math.min(1, totalMinutesSpent / totalMinutesTarget) : 0;
-    const consistencyScore = Math.round((completionRatio * 0.6 + timeRatio * 0.4) * 100);
+    const consistencyScore =
+      totalTasks > 0 && completedTasks === totalTasks
+        ? 100
+        : Math.round((completionRatio * 0.75 + timeRatio * 0.25) * 100);
+
+    // Yesterday's consistency across yesterday's timer + daily routine tasks
+    const yesterdayApplicable = tasks.filter((t) => taskAppliesToDate(t, yesterdayISO));
+    const yesterdayCompleted = yesterdayApplicable.filter((t) =>
+      (t.completedDates || []).includes(yesterdayISO)
+    ).length;
+    const yesterdayConsistency =
+      yesterdayApplicable.length > 0
+        ? Math.round((yesterdayCompleted / yesterdayApplicable.length) * 100)
+        : 0;
 
     return {
       totalTasks,
@@ -503,21 +561,25 @@ export default function App() {
       totalMinutesSpent,
       totalMinutesTarget,
       consistencyScore,
+      yesterdayConsistency,
+      yesterdayCompleted,
+      yesterdayTotal: yesterdayApplicable.length,
     };
-  }, [todayTasksAll, activeTimer]);
+  }, [todayTasksAll, dailyTasksList, tasks, todayISO, yesterdayISO, activeTimer]);
 
   const activeTasksCount = useMemo(
-    () => tasks.filter((t) => getTaskStatus(t) === 'active').length,
+    () => tasks.filter((t) => t.taskType !== 'daily' && getTaskStatus(t) === 'active').length,
     [tasks]
   );
   const completedTasksCount = useMemo(
-    () => tasks.filter((t) => getTaskStatus(t) === 'completed').length,
+    () => tasks.filter((t) => t.taskType !== 'daily' && getTaskStatus(t) === 'completed').length,
     [tasks]
   );
   const failedTasksCount = useMemo(
-    () => tasks.filter((t) => getTaskStatus(t) === 'failed').length,
+    () => tasks.filter((t) => t.taskType !== 'daily' && getTaskStatus(t) === 'failed').length,
     [tasks]
   );
+  const dailyTasksCount = dailyTasksList.length;
   const activeRemindersCount = useMemo(
     () =>
       tasks.filter((t) => getTaskStatus(t) === 'active' && getNormalizedReminder(t).enabled).length,
@@ -529,10 +591,13 @@ export default function App() {
     return tasks.filter((t) => {
       const st = getTaskStatus(t);
       const rem = getNormalizedReminder(t);
-      if (filter === 'active' && st !== 'active') return false;
-      if (filter === 'completed' && st !== 'completed') return false;
-      if (filter === 'failed' && st !== 'failed') return false;
+      const isDaily = t.taskType === 'daily';
+      if (filter === 'daily' && !isDaily) return false;
+      if (filter === 'active' && (isDaily || st !== 'active')) return false;
+      if (filter === 'completed' && (isDaily || st !== 'completed')) return false;
+      if (filter === 'failed' && (isDaily || st !== 'failed')) return false;
       if (filter === 'reminders' && !(rem.enabled && st === 'active')) return false;
+      if (filter === 'all' && isDaily) return false;
       if (priorityFilter !== 'all' && (t.priority || 'medium') !== priorityFilter) return false;
       if (q && !`${t.title} ${t.category} ${t.priority || ''} ${st}`.toLowerCase().includes(q)) {
         return false;
@@ -540,6 +605,11 @@ export default function App() {
       return true;
     });
   }, [tasks, filter, priorityFilter, search]);
+
+  const historyTask = useMemo(
+    () => (historyTaskId ? tasks.find((t) => t._id === historyTaskId) || null : null),
+    [historyTaskId, tasks]
+  );
 
   const adoptCount = useMemo(() => habits.filter((h) => h.mode === 'adopt').length, [habits]);
   const loseCount = useMemo(() => habits.filter((h) => h.mode === 'lose').length, [habits]);
@@ -584,16 +654,7 @@ export default function App() {
             <p className="text-sm text-slate-500 max-w-2xl">{pageMeta.subtitle}</p>
           </div>
 
-          {section === 'dashboard' ? (
-            <button
-              type="button"
-              onClick={() => handleOpenTasksTab('all')}
-              className="self-start sm:self-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
-            >
-              <ListChecks className="h-3.5 w-3.5 text-blue-600" />
-              <span>Manage All Tasks ({tasks.length})</span>
-            </button>
-          ) : section === 'tasks' ? (
+          {section === 'tasks' ? (
             <button
               type="button"
               onClick={() => setSection('analytics')}
@@ -609,7 +670,7 @@ export default function App() {
               className="self-start sm:self-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
             >
               <ListChecks className="h-3.5 w-3.5 text-blue-600" />
-              <span>Back to Today&apos;s Dashboard</span>
+              <span>Back to Dashboard</span>
             </button>
           ) : null}
         </div>
@@ -673,9 +734,9 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* Summary KPI Cards: Today's tasks ONLY on Dashboard; All tasks on Analytics & Habits; Hidden in Tasks */}
+        {/* Summary KPI Cards: Today's Timer + Daily on Dashboard (with Yesterday's Consistency); All on Analytics & Habits; Hidden in Tasks */}
         {section === 'dashboard' ? (
-          <StatsBar summary={todaySummary} />
+          <StatsBar summary={todaySummary} isDashboard />
         ) : section !== 'tasks' ? (
           <StatsBar
             summary={{
@@ -700,7 +761,7 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* VIEW 0: DASHBOARD (TODAY'S ACTIVE / IN-PROGRESS TASKS ONLY) */}
+        {/* VIEW 0: DASHBOARD (DROPDOWN: TIMER TASKS | DAILY ROUTINE TASKS) */}
         {section === 'dashboard' ? (
           <DashboardView
             user={user}
@@ -708,6 +769,8 @@ export default function App() {
             loading={loading}
             activeTimer={activeTimer}
             onToggleComplete={handleToggleComplete}
+            onSetDateStatus={handleSetTaskDateStatus}
+            onInspectHistory={(task) => setHistoryTaskId(task._id)}
             onMarkFailed={handleMarkFailed}
             onRestoreTask={handleRestoreTask}
             onAddMinutes={handleAddMinutes}
@@ -728,7 +791,8 @@ export default function App() {
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 self-start">
                 {[
-                  { id: 'all', label: `All (${tasks.length})` },
+                  { id: 'all', label: `Timed (${tasks.length - dailyTasksCount})` },
+                  { id: 'daily', label: `Daily (${dailyTasksCount})` },
                   { id: 'active', label: `Active (${activeTasksCount})` },
                   { id: 'completed', label: `Completed (${completedTasksCount})` },
                   { id: 'failed', label: `Failed (${failedTasksCount})`, danger: true },
@@ -786,6 +850,13 @@ export default function App() {
               <div className="rounded-2xl card-clean p-12 text-center text-sm text-slate-500">
                 Loading tasks from Express API...
               </div>
+            ) : filter === 'daily' ? (
+              <DailyRoutineSection
+                dailyTasks={visibleTasks}
+                onSetDateStatus={handleSetTaskDateStatus}
+                onInspectHistory={(task) => setHistoryTaskId(task._id)}
+                onDelete={handleDeleteTask}
+              />
             ) : visibleTasks.length === 0 ? (
               <div className="rounded-2xl card-clean p-12 text-center text-sm text-slate-500">
                 {filter === 'failed'
@@ -853,6 +924,13 @@ export default function App() {
         initialMode={authModalMode}
         onClose={() => setAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
+      />
+
+      {/* Full History Modal Since Task Creation (for Daily Tasks) */}
+      <DailyTaskHistoryModal
+        task={historyTask}
+        onClose={() => setHistoryTaskId(null)}
+        onSetDateStatus={handleSetTaskDateStatus}
       />
 
       {/* Profile, Password, Deactivate & Delete Account Modal */}

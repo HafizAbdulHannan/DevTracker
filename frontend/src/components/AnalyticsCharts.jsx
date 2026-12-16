@@ -792,7 +792,9 @@ export function AnalyticsCharts({ data, loading }) {
                         {item.category}
                       </span>
                       <span className="rounded bg-blue-50 px-1.5 py-0.5 font-medium text-blue-700">
-                        {formatReminderLabel(item.reminder)}
+                        {item.taskType === 'daily' || item.scheduleType === 'daily-anytime'
+                          ? 'Daily · Anytime'
+                          : formatReminderLabel(item.reminder)}
                       </span>
                       {item.streak > 0 ? (
                         <span className="inline-flex items-center gap-0.5 font-mono-code font-semibold text-blue-600">

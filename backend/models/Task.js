@@ -34,6 +34,11 @@ const taskSchema = new mongoose.Schema(
       enum: ['Coding', 'Study', 'Habit', 'Work', 'Personal'],
       default: 'Coding',
     },
+    taskType: {
+      type: String,
+      enum: ['timed', 'daily'],
+      default: 'timed',
+    },
     priority: {
       type: String,
       enum: ['low', 'medium', 'high'],
@@ -47,7 +52,7 @@ const taskSchema = new mongoose.Schema(
     targetMinutes: {
       type: Number,
       default: 30,
-      min: 1,
+      min: 0,
       max: 600,
     },
     spentMinutes: {
