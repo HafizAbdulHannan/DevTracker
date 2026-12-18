@@ -15,6 +15,8 @@ import {
 } from '../utils/reminders.js';
 import { TaskItem } from './TaskItem.jsx';
 import { DailyRoutineSection } from './DailyRoutineSection.jsx';
+import { QuotesPoetryWidget } from './QuotesPoetryWidget.jsx';
+import { AiCoachWidget } from './AiCoachWidget.jsx';
 
 export function DashboardView({
   user,
@@ -284,8 +286,11 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* Right Column (lg:col-span-5) intentionally kept clean and ready for upcoming right-side Dashboard widgets */}
-      <div className="hidden lg:block lg:col-span-5" aria-hidden="true" />
+      {/* Right Column (lg:col-span-5): Quotes & Poetry (top) + DevTracker AI Chat & Voice (bottom) */}
+      <aside className="lg:col-span-5 space-y-5">
+        <QuotesPoetryWidget />
+        <AiCoachWidget user={user} />
+      </aside>
     </section>
   );
 }

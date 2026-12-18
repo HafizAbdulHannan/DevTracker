@@ -157,3 +157,20 @@ export function fetchCalendar(month) {
 export function fetchAnalytics() {
   return request('/analytics');
 }
+
+// AI Coach Chat API
+export function sendAiChat(payload) {
+  return request('/ai/chat', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// Random Quotes & Poetry API (curated bank + live public quote APIs)
+export function fetchRandomQuote(excludeIds = []) {
+  const query =
+    Array.isArray(excludeIds) && excludeIds.length > 0
+      ? `?exclude=${encodeURIComponent(excludeIds.slice(-25).join(','))}`
+      : '';
+  return request(`/quotes/random${query}`);
+}

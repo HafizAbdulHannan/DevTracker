@@ -46,6 +46,7 @@ npm run dev
 - `DELETE /api/tasks/:id` — Delete a task
 - `GET /api/calendar?month=YYYY-MM` — Monthly day-by-day activity summary across scheduled tasks, recurring reminders, and habits
 - `GET /api/analytics` — Full performance analytics (overall performance score, permanent tasks score, 14-day trends, weekday & category breakdowns)
+- `POST /api/ai/chat` — Live stats-aware AI coach chat (`roast`, `motivate`, `guide`, `support`, `tareef`, `wisdom`, `auto`; optional `GEMINI_API_KEY`)
 - `GET /api/habits` — List habits (`adopt` & `lose`) + streak summary
 - `POST /api/habits` — Add a habit to adopt or lose (`name`, `mode`, `trigger`, `replacement`, `targetDays`)
 - `PATCH /api/habits/:id/checkin` — Toggle habit check-in / clean day (supports optional `{ date: 'YYYY-MM-DD' }`)
