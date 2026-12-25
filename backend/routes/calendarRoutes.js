@@ -37,7 +37,7 @@ router.get('/', async (req, res, next) => {
     const monthIndex = Number(monthStr) - 1;
     const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
 
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const [tasks, habits] = await Promise.all([
       getAllTasksRaw(ownerId),
       getAllHabitsRaw(ownerId),

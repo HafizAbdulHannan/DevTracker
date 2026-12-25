@@ -1,104 +1,25 @@
+import crypto from 'crypto';
 import Habit from '../models/Habit.js';
 import { getDbStatus } from '../config/db.js';
+import { getLocalHabits, setLocalHabits } from '../utils/localStore.js';
 import { formatLocalDateISO } from './taskController.js';
 
-function pastDayISO(daysAgo) {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return formatLocalDateISO(d);
-}
-
-function buildSeedHabits(ownerId, prefix) {
-  return [
-    {
-      _id: `${prefix}-1`,
-      userId: ownerId,
-      name: 'Code 1 focused hour every morning',
-      mode: 'adopt',
-      trigger: 'Right after morning coffee',
-      replacement: '',
-      targetDays: 21,
-      streakDays: 6,
-      bestStreak: 11,
-      lastCheckedDate: pastDayISO(1),
-      completedDates: [pastDayISO(6), pastDayISO(5), pastDayISO(4), pastDayISO(3), pastDayISO(2), pastDayISO(1)],
-      slipDates: [],
-      slipCount: 0,
-      createdAt: new Date(Date.now() - 86400 * 1000 * 10).toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-2`,
-      userId: ownerId,
-      name: 'Read 15 minutes of technical docs',
-      mode: 'adopt',
-      trigger: 'Before shutting down laptop',
-      replacement: '',
-      targetDays: 30,
-      streakDays: 4,
-      bestStreak: 8,
-      lastCheckedDate: pastDayISO(1),
-      completedDates: [pastDayISO(4), pastDayISO(3), pastDayISO(2), pastDayISO(1)],
-      slipDates: [],
-      slipCount: 0,
-      createdAt: new Date(Date.now() - 86400 * 1000 * 6).toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-3`,
-      userId: ownerId,
-      name: 'Doomscrolling social feeds during work',
-      mode: 'lose',
-      trigger: 'Waiting for builds or feeling stuck on a bug',
-      replacement: 'Drink water and stretch for 2 minutes',
-      targetDays: 21,
-      streakDays: 5,
-      bestStreak: 9,
-      lastCheckedDate: pastDayISO(1),
-      completedDates: [pastDayISO(5), pastDayISO(4), pastDayISO(3), pastDayISO(2), pastDayISO(1)],
-      slipDates: [pastDayISO(6)],
-      slipCount: 1,
-      createdAt: new Date(Date.now() - 86400 * 1000 * 9).toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-4`,
-      userId: ownerId,
-      name: 'Late-night unplanned coding past midnight',
-      mode: 'lose',
-      trigger: 'Saying "just one more fix" after 11:30 PM',
-      replacement: 'Write a quick note for tomorrow and sleep on time',
-      targetDays: 30,
-      streakDays: 3,
-      bestStreak: 7,
-      lastCheckedDate: pastDayISO(1),
-      completedDates: [pastDayISO(3), pastDayISO(2), pastDayISO(1)],
-      slipDates: [pastDayISO(4), pastDayISO(8)],
-      slipCount: 2,
-      createdAt: new Date(Date.now() - 86400 * 1000 * 5).toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-  ];
-}
-
-let memoryHabits = [
-  ...buildSeedHabits('guest', 'hab'),
-  ...buildSeedHabits('user-demo-1', 'dhab'),
-];
-
-export async function getAllHabitsRaw(ownerId = 'guest') {
+export async function getAllHabitsRaw(ownerId) {
+  if (!ownerId) return [];
   if (getDbStatus() === 'mongodb') {
     return Habit.find({ userId: ownerId }).sort({ createdAt: -1 }).lean();
   }
-  return memoryHabits.filter((h) => (h.userId || 'guest') === ownerId);
+  return getLocalHabits().filter((h) => String(h.userId) === String(ownerId));
 }
 
 export async function deleteAllHabitsForUser(ownerId) {
+  if (!ownerId) return;
   if (getDbStatus() === 'mongodb') {
     await Habit.deleteMany({ userId: ownerId });
     return;
   }
-  memoryHabits = memoryHabits.filter((h) => (h.userId || 'guest') !== ownerId);
+  const remaining = getLocalHabits().filter((h) => String(h.userId) !== String(ownerId));
+  setLocalHabits(remaining);
 }
 
 function computeHabitSummary(habits) {
@@ -114,11 +35,9 @@ function computeHabitSummary(habits) {
 
 export async function getHabits(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
-    const dbMode = getDbStatus();
+    const ownerId = req.user.id;
     const habits = await getAllHabitsRaw(ownerId);
     res.json({
-      dbMode,
       summary: computeHabitSummary(habits),
       habits,
     });
@@ -129,7 +48,7 @@ export async function getHabits(req, res, next) {
 
 export async function createHabit(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const {
       name,
       mode = 'adopt',
@@ -147,10 +66,10 @@ export async function createHabit(req, res, next) {
 
     const payload = {
       userId: ownerId,
-      name: String(name).trim(),
+      name: String(name).trim().slice(0, 120),
       mode: cleanMode,
-      trigger: String(trigger || '').trim(),
-      replacement: cleanMode === 'lose' ? String(replacement || '').trim() : '',
+      trigger: String(trigger || '').trim().slice(0, 180),
+      replacement: cleanMode === 'lose' ? String(replacement || '').trim().slice(0, 180) : '',
       targetDays: cleanTarget,
       streakDays: 0,
       bestStreak: 0,
@@ -165,13 +84,14 @@ export async function createHabit(req, res, next) {
       return res.status(201).json(created);
     }
 
+    const nowISO = new Date().toISOString();
     const created = {
-      _id: `hab-${Date.now()}`,
+      _id: `hab_${crypto.randomBytes(8).toString('hex')}`,
       ...payload,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: nowISO,
+      updatedAt: nowISO,
     };
-    memoryHabits = [created, ...memoryHabits];
+    setLocalHabits([created, ...getLocalHabits()]);
     return res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -180,7 +100,7 @@ export async function createHabit(req, res, next) {
 
 export async function toggleHabitCheckin(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const { id } = req.params;
     const targetDate =
       req.body?.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.date))
@@ -213,10 +133,11 @@ export async function toggleHabitCheckin(req, res, next) {
       return res.json(saved);
     }
 
-    const idx = memoryHabits.findIndex((h) => h._id === id && (h.userId || 'guest') === ownerId);
+    const habits = getLocalHabits();
+    const idx = habits.findIndex((h) => h._id === id && String(h.userId) === String(ownerId));
     if (idx === -1) return res.status(404).json({ message: 'Habit not found.' });
 
-    const current = memoryHabits[idx];
+    const current = habits[idx];
     const set = new Set(current.completedDates || []);
     const alreadyChecked = set.has(targetDate);
     let nextStreak = current.streakDays;
@@ -244,7 +165,9 @@ export async function toggleHabitCheckin(req, res, next) {
       bestStreak: Math.max(current.bestStreak, nextStreak),
       updatedAt: new Date().toISOString(),
     };
-    memoryHabits[idx] = updated;
+    const nextHabits = [...habits];
+    nextHabits[idx] = updated;
+    setLocalHabits(nextHabits);
     return res.json(updated);
   } catch (err) {
     next(err);
@@ -253,7 +176,7 @@ export async function toggleHabitCheckin(req, res, next) {
 
 export async function logHabitSlip(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const { id } = req.params;
     const today = formatLocalDateISO();
 
@@ -269,10 +192,11 @@ export async function logHabitSlip(req, res, next) {
       return res.json(saved);
     }
 
-    const idx = memoryHabits.findIndex((h) => h._id === id && (h.userId || 'guest') === ownerId);
+    const habits = getLocalHabits();
+    const idx = habits.findIndex((h) => h._id === id && String(h.userId) === String(ownerId));
     if (idx === -1) return res.status(404).json({ message: 'Habit not found.' });
 
-    const current = memoryHabits[idx];
+    const current = habits[idx];
     const updated = {
       ...current,
       streakDays: 0,
@@ -282,7 +206,9 @@ export async function logHabitSlip(req, res, next) {
       slipCount: (current.slipCount || 0) + 1,
       updatedAt: new Date().toISOString(),
     };
-    memoryHabits[idx] = updated;
+    const nextHabits = [...habits];
+    nextHabits[idx] = updated;
+    setLocalHabits(nextHabits);
     return res.json(updated);
   } catch (err) {
     next(err);
@@ -291,7 +217,7 @@ export async function logHabitSlip(req, res, next) {
 
 export async function deleteHabit(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const { id } = req.params;
 
     if (getDbStatus() === 'mongodb') {
@@ -300,9 +226,12 @@ export async function deleteHabit(req, res, next) {
       return res.json({ message: 'Habit deleted.', id });
     }
 
-    const before = memoryHabits.length;
-    memoryHabits = memoryHabits.filter((h) => !(h._id === id && (h.userId || 'guest') === ownerId));
-    if (memoryHabits.length === before) return res.status(404).json({ message: 'Habit not found.' });
+    const habits = getLocalHabits();
+    const remaining = habits.filter((h) => !(h._id === id && String(h.userId) === String(ownerId)));
+    if (remaining.length === habits.length) {
+      return res.status(404).json({ message: 'Habit not found.' });
+    }
+    setLocalHabits(remaining);
     return res.json({ message: 'Habit deleted.', id });
   } catch (err) {
     next(err);

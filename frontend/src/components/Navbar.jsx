@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
-  Bell,
   ChevronDown,
-  Database,
   LayoutDashboard,
   ListChecks,
   LogIn,
   LogOut,
+  Moon,
   Settings,
   ShieldBan,
   Sparkles,
   Square,
+  Sun,
   User,
   UserPlus,
 } from 'lucide-react';
@@ -27,13 +27,11 @@ export function Navbar({
   section,
   onChangeSection,
   counts,
-  dbMode,
+  theme,
+  onToggleTheme,
   activeTimer,
   activeTaskTitle,
   onStopTimer,
-  activeRemindersCount,
-  notifPermission,
-  onRequestNotifications,
   user,
   onOpenAuth,
   onOpenAccount,
@@ -73,6 +71,8 @@ export function Navbar({
     { id: 'adopt', label: 'Adopt', count: counts?.adopt ?? 0, icon: Sparkles },
     { id: 'lose', label: 'Lose', count: counts?.lose ?? 0, icon: ShieldBan },
   ];
+
+  const isDark = theme === 'dark';
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md">
@@ -151,7 +151,7 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Right Controls + Profile Icon */}
+        {/* Right Controls: Active Timer (if running), Dark/Light Mode Toggle, Profile */}
         <div className="flex items-center gap-2 shrink-0">
           {activeTimer ? (
             <button
@@ -166,44 +166,26 @@ export function Navbar({
             </button>
           ) : null}
 
-          {notifPermission !== 'granted' ? (
-            <button
-              type="button"
-              onClick={onRequestNotifications}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
-              title="Allow desktop alerts when task reminders fire"
-            >
-              <Bell className="h-3.5 w-3.5 text-blue-600" />
-              <span>Alerts</span>
-            </button>
-          ) : (
-            <span
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-blue-100 bg-blue-50/70 px-3 py-1 text-xs font-medium text-blue-700"
-              title="Active task reminders armed"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              <span className="font-mono-code">{activeRemindersCount}</span>
-              <span className="hidden xl:inline">armed</span>
-            </span>
-          )}
-
-          <span
-            className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-              dbMode === 'mongodb'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-blue-200 bg-blue-50 text-blue-700'
-            }`}
-            title={
-              dbMode === 'mongodb'
-                ? 'Connected to MongoDB database'
-                : 'Running via Express API (in-memory fallback until MongoDB starts)'
-            }
+          {/* Dark Mode / Light Mode Toggle */}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
           >
-            <Database className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">
-              {dbMode === 'mongodb' ? 'MongoDB' : 'Express API'}
-            </span>
-          </span>
+            {isDark ? (
+              <>
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-3.5 w-3.5 text-blue-600" />
+                <span className="hidden sm:inline">Dark</span>
+              </>
+            )}
+          </button>
 
           {/* Profile Icon & Complete Auth Dropdown */}
           <div className="relative" ref={menuRef}>
@@ -262,7 +244,7 @@ export function Navbar({
                         className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 cursor-pointer"
                       >
                         <Settings className="h-3.5 w-3.5 text-slate-400" />
-                        <span>Profile &amp; Account Settings</span>
+                        <span>Profile &amp; Security Settings</span>
                       </button>
 
                       <button
@@ -296,13 +278,6 @@ export function Navbar({
                   </>
                 ) : (
                   <div className="p-1.5 space-y-2">
-                    <div className="px-2 py-1">
-                      <p className="text-xs font-bold text-slate-900">Guest Workspace</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Sign in or create an account to save your own tasks, calendar &amp; habits.
-                      </p>
-                    </div>
-
                     <button
                       type="button"
                       role="menuitem"

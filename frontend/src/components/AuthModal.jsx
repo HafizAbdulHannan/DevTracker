@@ -1,8 +1,41 @@
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, RotateCcw, Sparkles, User, X } from 'lucide-react';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  Moon,
+  RotateCcw,
+  ShieldCheck,
+  Sun,
+  User,
+  X,
+} from 'lucide-react';
 import { loginUser, signupUser } from '../services/api.js';
 
-export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSuccess }) {
+function getPasswordStrength(pw = '') {
+  const hasLen = pw.length >= 8;
+  const hasLettersAndDigits = /[A-Za-z]/.test(pw) && /\d/.test(pw);
+  const hasMixedOrSymbol = (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) || /[^A-Za-z0-9]/.test(pw);
+  const score = (hasLen ? 1 : 0) + (hasLettersAndDigits ? 1 : 0) + (hasLen && hasMixedOrSymbol ? 1 : 0);
+
+  if (!pw) return { score: 0, label: '', hasLen, hasLettersAndDigits };
+  if (score <= 1) return { score: 1, label: 'Weak', hasLen, hasLettersAndDigits };
+  if (score === 2) return { score: 2, label: 'Good', hasLen, hasLettersAndDigits };
+  return { score: 3, label: 'Strong', hasLen, hasLettersAndDigits };
+}
+
+export function AuthModal({
+  isOpen,
+  initialMode = 'login',
+  required = false,
+  notice = '',
+  theme = 'light',
+  onToggleTheme,
+  onClose,
+  onAuthSuccess,
+}) {
   const [mode, setMode] = useState(initialMode); // 'login' | 'signup'
   const [name, setName] = useState('');
   const [role, setRole] = useState('Developer');
@@ -24,17 +57,21 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
   }, [isOpen, initialMode]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || required) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && onClose) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, required, onClose]);
 
   if (!isOpen) return null;
 
   const isSignup = mode === 'signup';
+  const pwStrength = getPasswordStrength(password);
+  const confirmEntered = confirmPassword.length > 0;
+  const passwordsMatch = Boolean(password) && confirmPassword === password;
+  const passwordsMismatch = confirmEntered && confirmPassword !== password;
 
   const handleSubmit = async (e, reactivate = false) => {
     if (e) e.preventDefault();
@@ -42,12 +79,12 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
     setNeedsReactivate(false);
 
     if (isSignup) {
-      if (!name.trim()) {
-        setError('Please enter your full name.');
+      if (name.trim().length < 2) {
+        setError('Full name must be at least 2 characters.');
         return;
       }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters long.');
+      if (!pwStrength.hasLen || !pwStrength.hasLettersAndDigits) {
+        setError('Password must be at least 8 characters and include letters and numbers.');
         return;
       }
       if (password !== confirmPassword) {
@@ -73,8 +110,8 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
 
       setPassword('');
       setConfirmPassword('');
-      onAuthSuccess(data);
-      onClose();
+      await onAuthSuccess(data);
+      if (onClose) onClose();
     } catch (err) {
       if (err.code === 'ACCOUNT_DEACTIVATED') {
         setNeedsReactivate(true);
@@ -85,58 +122,108 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
     }
   };
 
-  const fillDemo = () => {
-    setMode('login');
-    setEmail('demo@devtracker.dev');
-    setPassword('DevTracker123');
-    setError('');
-    setNeedsReactivate(false);
-  };
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto ${
+        required
+          ? 'bg-slate-900/35 dark:bg-slate-950/65 backdrop-blur-md'
+          : 'bg-slate-900/45 backdrop-blur-xs'
+      }`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!required && e.target === e.currentTarget && onClose) onClose();
       }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+      {/* Allow switching Dark/Light Mode right from the locked Login Gate */}
+      {required && onToggleTheme ? (
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          className="fixed top-4 right-4 z-50 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-lg hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
+        >
+          {theme === 'dark' ? (
+            <>
+              <Sun className="h-3.5 w-3.5 text-amber-400" />
+              <span>Light</span>
+            </>
+          ) : (
+            <>
+              <Moon className="h-3.5 w-3.5 text-blue-600" />
+              <span>Dark</span>
+            </>
+          )}
+        </button>
+      ) : null}
+
+      <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden my-auto">
         {/* Top Header */}
         <div className="flex items-start justify-between gap-3 px-6 pt-6 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20">
-              <Sparkles className="h-5 w-5 text-white" />
+            <div className="h-10 w-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20 shrink-0">
+              <svg viewBox="0 0 64 64" fill="none" className="h-full w-full p-1.5" aria-hidden="true">
+                <path
+                  d="M20 21L11 32L20 43"
+                  stroke="#FFFFFF"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M44 21L53 32L44 43"
+                  stroke="#BFDBFE"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M23 37L29 30L34 35L42 23"
+                  stroke="#FFFFFF"
+                  strokeWidth="4.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
             <div>
               <h2 id="auth-modal-title" className="font-display text-lg font-bold text-slate-900">
-                {isSignup ? 'Create DevTracker Account' : 'Sign In to DevTracker'}
+                {required
+                  ? 'Please Login to Continue'
+                  : isSignup
+                  ? 'Create DevTracker Account'
+                  : 'Switch Account'}
               </h2>
               <p className="text-xs text-slate-500">
-                {isSignup
-                  ? 'Save your personal tasks, calendar history & habits.'
-                  : 'Sync your daily tasks, reminders, and habit streaks.'}
+                {required
+                  ? isSignup
+                    ? 'Create your private account to start tracking real tasks & habits.'
+                    : 'Sign in to unlock your personal DevTracker workspace.'
+                  : isSignup
+                  ? 'Register a new private workspace.'
+                  : 'Sign in with another DevTracker account.'}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-            aria-label="Close modal"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!required && onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
         </div>
 
         {/* Mode Switch Tabs */}
         <div className="px-6 pt-4">
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
             {[
-              { id: 'login', label: 'Sign In' },
+              { id: 'login', label: 'Login' },
               { id: 'signup', label: 'Sign Up' },
             ].map((tab) => (
               <button
@@ -161,6 +248,12 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
 
         {/* Form Body */}
         <form onSubmit={(e) => handleSubmit(e, false)} className="px-6 py-5 space-y-3.5">
+          {notice && !error ? (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800">
+              {notice}
+            </div>
+          ) : null}
+
           {error ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 space-y-2">
               <p>{error}</p>
@@ -186,9 +279,12 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
                   <input
                     type="text"
                     required
+                    minLength={2}
+                    maxLength={80}
+                    autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Hafiz Abdul Hannan"
+                    placeholder="Your full name"
                     className="w-full rounded-xl input-clean pl-9 pr-3 py-2.5 text-xs"
                   />
                 </div>
@@ -198,6 +294,7 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
                 <span className="text-xs font-medium text-slate-700">Role</span>
                 <input
                   type="text"
+                  maxLength={60}
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
                   placeholder="Developer / Student"
@@ -214,6 +311,7 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -229,10 +327,11 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
-                minLength={6}
+                minLength={isSignup ? 8 : 1}
+                autoComplete={isSignup ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
+                placeholder={isSignup ? 'Min 8 chars (letters & numbers)' : 'Enter your password'}
                 className="w-full rounded-xl input-clean pl-9 pr-9 py-2.5 text-xs"
               />
               <button
@@ -246,27 +345,99 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
             </div>
           </label>
 
-          {isSignup ? (
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700">Confirm Password</span>
-              <div className="relative">
-                <Lock className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full rounded-xl input-clean pl-9 pr-3 py-2.5 text-xs"
-                />
+          {isSignup && password ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3].map((step) => (
+                  <div
+                    key={step}
+                    className={`h-1 flex-1 rounded-full transition-colors ${
+                      pwStrength.score >= step
+                        ? pwStrength.score === 1
+                          ? 'bg-rose-500'
+                          : pwStrength.score === 2
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                        : 'bg-slate-200'
+                    }`}
+                  />
+                ))}
+                <span className="text-[10px] font-semibold text-slate-500 ml-1">
+                  {pwStrength.label}
+                </span>
               </div>
-            </label>
+              <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-500">
+                <span className={`inline-flex items-center gap-1 ${pwStrength.hasLen ? 'text-emerald-600 font-semibold' : ''}`}>
+                  <Check className="h-3 w-3" /> 8+ characters
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    pwStrength.hasLettersAndDigits ? 'text-emerald-600 font-semibold' : ''
+                  }`}
+                >
+                  <Check className="h-3 w-3" /> Letters &amp; numbers
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          {isSignup ? (
+            <div className="space-y-1.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-700">Confirm Password</span>
+                <div className="relative">
+                  <Lock className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password to verify match"
+                    className={`w-full rounded-xl input-clean pl-9 pr-9 py-2.5 text-xs ${
+                      passwordsMatch
+                        ? '!border-emerald-500'
+                        : passwordsMismatch
+                        ? '!border-rose-500'
+                        : ''
+                    }`}
+                  />
+                  {confirmEntered ? (
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
+                      {passwordsMatch ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <X className="h-3.5 w-3.5 text-rose-600" />
+                      )}
+                    </span>
+                  ) : null}
+                </div>
+              </label>
+
+              {confirmEntered ? (
+                <p
+                  className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                    passwordsMatch ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  {passwordsMatch ? (
+                    <>
+                      <Check className="h-3 w-3" /> Passwords match
+                    </>
+                  ) : (
+                    <>
+                      <X className="h-3 w-3" /> Passwords do not match
+                    </>
+                  )}
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (isSignup && passwordsMismatch)}
             className="w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-xs shadow-blue-600/20"
           >
             {submitting
@@ -275,21 +446,13 @@ export function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSucces
                 : 'Signing in...'
               : isSignup
               ? 'Create Account'
-              : 'Sign In'}
+              : 'Login'}
           </button>
 
-          {!isSignup ? (
-            <div className="pt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500 border-t border-slate-100">
-              <span>Want to preview quickly?</span>
-              <button
-                type="button"
-                onClick={fillDemo}
-                className="font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
-              >
-                Fill demo account
-              </button>
-            </div>
-          ) : null}
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+            <ShieldCheck className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+            <span>Passwords encrypted with salted scrypt hashing</span>
+          </div>
         </form>
       </div>
     </div>

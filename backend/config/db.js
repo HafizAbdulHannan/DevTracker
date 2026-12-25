@@ -14,12 +14,12 @@ export async function connectDB() {
   } catch (error) {
     isMongoConnected = false;
     console.warn(`[MongoDB] Could not connect to ${uri} (${error.message}).`);
-    console.warn('[MongoDB] Running in temporary in-memory mode until MongoDB or Atlas MONGO_URI is available.');
+    console.warn('[MongoDB] Using persistent local file datastore until MongoDB or Atlas MONGO_URI is connected.');
   }
 }
 
 export function getDbStatus() {
   return isMongoConnected && mongoose.connection.readyState === 1
     ? 'mongodb'
-    : 'memory-fallback';
+    : 'local-file';
 }

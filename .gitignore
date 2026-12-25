@@ -9,10 +9,11 @@ frontend/dist/
 backend/dist/
 build/
 
-# Environment & secrets
+# Environment, secrets & local fallback database
 .env
 .env.*
 !.env.example
+backend/data/
 
 # Logs & caches
 npm-debug.log*

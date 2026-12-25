@@ -1,24 +1,13 @@
+import crypto from 'crypto';
 import Task from '../models/Task.js';
 import { getDbStatus } from '../config/db.js';
+import { getLocalTasks, setLocalTasks } from '../utils/localStore.js';
 
 export function formatLocalDateISO(date = new Date()) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-function offsetDateISO(daysDelta) {
-  const d = new Date();
-  d.setDate(d.getDate() + daysDelta);
-  return formatLocalDateISO(d);
-}
-
-function pastTimestampISO(daysAgo) {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  d.setHours(9, 0, 0, 0);
-  return d.toISOString();
 }
 
 const VALID_REMINDER_TYPES = [
@@ -79,263 +68,8 @@ function normalizeReminder(input, fallback = {}) {
   };
 }
 
-function buildSeedTasks(ownerId, prefix) {
-  const today = formatLocalDateISO();
-  return [
-    // --- Timed Tasks (with timer, remaining time & Done/Failed workflow) ---
-    {
-      _id: `${prefix}-1`,
-      userId: ownerId,
-      title: 'Build DevTracker REST API Endpoints',
-      category: 'Coding',
-      taskType: 'timed',
-      priority: 'high',
-      scheduledDate: today,
-      targetMinutes: 60,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [offsetDateISO(-2), offsetDateISO(-1)],
-      failedDates: [],
-      reminder: {
-        enabled: true,
-        type: 'daily',
-        time: '10:00',
-        intervalHours: 2,
-        daysOfWeek: [1, 2, 3, 4, 5],
-        sound: true,
-      },
-      reminderTime: '10:00',
-      reminderEnabled: true,
-      createdAt: pastTimestampISO(5),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-2`,
-      userId: ownerId,
-      title: 'Practice DSA & Problem Solving',
-      category: 'Study',
-      taskType: 'timed',
-      priority: 'high',
-      scheduledDate: today,
-      targetMinutes: 45,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [offsetDateISO(-3), offsetDateISO(-1)],
-      failedDates: [offsetDateISO(-5)],
-      reminder: {
-        enabled: true,
-        type: 'interval',
-        time: '19:30',
-        intervalHours: 2,
-        daysOfWeek: [1, 2, 3, 4, 5],
-        sound: true,
-      },
-      reminderTime: '19:30',
-      reminderEnabled: true,
-      createdAt: pastTimestampISO(6),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-3`,
-      userId: ownerId,
-      title: 'Review Pull Requests & Write Unit Tests',
-      category: 'Work',
-      taskType: 'timed',
-      priority: 'medium',
-      scheduledDate: today,
-      targetMinutes: 30,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [offsetDateISO(-1)],
-      failedDates: [offsetDateISO(-3)],
-      reminder: {
-        enabled: true,
-        type: 'weekdays',
-        time: '15:00',
-        intervalHours: 2,
-        daysOfWeek: [1, 2, 3, 4, 5],
-        sound: true,
-      },
-      reminderTime: '15:00',
-      reminderEnabled: true,
-      createdAt: pastTimestampISO(4),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-4`,
-      userId: ownerId,
-      title: 'Daily 30-Minute Walk & Stretch',
-      category: 'Habit',
-      taskType: 'timed',
-      priority: 'medium',
-      scheduledDate: today,
-      targetMinutes: 30,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [offsetDateISO(-4), offsetDateISO(-2), offsetDateISO(-1)],
-      failedDates: [],
-      reminder: {
-        enabled: true,
-        type: 'daily',
-        time: '18:00',
-        intervalHours: 2,
-        daysOfWeek: [1, 2, 3, 4, 5],
-        sound: true,
-      },
-      reminderTime: '18:00',
-      reminderEnabled: true,
-      createdAt: pastTimestampISO(6),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-5`,
-      userId: ownerId,
-      title: 'Weekly Sprint Review & Git Push',
-      category: 'Work',
-      taskType: 'timed',
-      priority: 'low',
-      scheduledDate: offsetDateISO(1),
-      targetMinutes: 30,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [offsetDateISO(-7)],
-      failedDates: [],
-      reminder: {
-        enabled: true,
-        type: 'mon-to-mon',
-        time: '09:00',
-        intervalHours: 2,
-        daysOfWeek: [1],
-        sound: true,
-      },
-      reminderTime: '09:00',
-      reminderEnabled: true,
-      createdAt: pastTimestampISO(10),
-      updatedAt: new Date().toISOString(),
-    },
-    // --- Untimed Daily Routine Tasks (no fixed time; daily checkbox + full history) ---
-    {
-      _id: `${prefix}-daily-1`,
-      userId: ownerId,
-      title: 'Push At Least 1 Meaningful Git Commit',
-      category: 'Coding',
-      taskType: 'daily',
-      priority: 'high',
-      scheduledDate: today,
-      targetMinutes: 0,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [
-        offsetDateISO(-13),
-        offsetDateISO(-12),
-        offsetDateISO(-10),
-        offsetDateISO(-9),
-        offsetDateISO(-8),
-        offsetDateISO(-6),
-        offsetDateISO(-5),
-        offsetDateISO(-3),
-        offsetDateISO(-2),
-        offsetDateISO(-1),
-      ],
-      failedDates: [],
-      reminder: {
-        enabled: false,
-        type: 'daily',
-        time: '21:00',
-        intervalHours: 2,
-        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-        sound: true,
-      },
-      reminderTime: '',
-      reminderEnabled: false,
-      createdAt: pastTimestampISO(14),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-daily-2`,
-      userId: ownerId,
-      title: 'Read Technical Documentation or 10 Book Pages',
-      category: 'Study',
-      taskType: 'daily',
-      priority: 'medium',
-      scheduledDate: today,
-      targetMinutes: 0,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [
-        offsetDateISO(-11),
-        offsetDateISO(-9),
-        offsetDateISO(-7),
-        offsetDateISO(-6),
-        offsetDateISO(-4),
-        offsetDateISO(-2),
-        offsetDateISO(-1),
-      ],
-      failedDates: [],
-      reminder: {
-        enabled: false,
-        type: 'daily',
-        time: '20:00',
-        intervalHours: 2,
-        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-        sound: true,
-      },
-      reminderTime: '',
-      reminderEnabled: false,
-      createdAt: pastTimestampISO(12),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      _id: `${prefix}-daily-3`,
-      userId: ownerId,
-      title: 'Drink 8 Glasses of Water & Avoid Junk',
-      category: 'Personal',
-      taskType: 'daily',
-      priority: 'low',
-      scheduledDate: today,
-      targetMinutes: 0,
-      spentMinutes: 0,
-      completed: false,
-      status: 'active',
-      completedDates: [
-        offsetDateISO(-9),
-        offsetDateISO(-8),
-        offsetDateISO(-7),
-        offsetDateISO(-5),
-        offsetDateISO(-3),
-        offsetDateISO(-1),
-      ],
-      failedDates: [],
-      reminder: {
-        enabled: false,
-        type: 'daily',
-        time: '18:00',
-        intervalHours: 2,
-        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-        sound: true,
-      },
-      reminderTime: '',
-      reminderEnabled: false,
-      createdAt: pastTimestampISO(10),
-      updatedAt: new Date().toISOString(),
-    },
-  ];
-}
-
-// Fallback in-memory store used ONLY when local MongoDB / Atlas is unreachable
-let memoryTasks = [
-  ...buildSeedTasks('guest', 'mem'),
-  ...buildSeedTasks('user-demo-1', 'demo'),
-];
-
-export async function getAllTasksRaw(ownerId = 'guest') {
+export async function getAllTasksRaw(ownerId) {
+  if (!ownerId) return [];
   if (getDbStatus() === 'mongodb') {
     const docs = await Task.find({ userId: ownerId }).sort({ createdAt: -1 }).lean();
     return docs.map((d) => ({
@@ -344,8 +78,8 @@ export async function getAllTasksRaw(ownerId = 'guest') {
       status: getTaskStatus(d),
     }));
   }
-  return memoryTasks
-    .filter((t) => (t.userId || 'guest') === ownerId)
+  return getLocalTasks()
+    .filter((t) => String(t.userId) === String(ownerId))
     .map((t) => ({
       ...t,
       taskType: t.taskType === 'daily' ? 'daily' : 'timed',
@@ -354,11 +88,13 @@ export async function getAllTasksRaw(ownerId = 'guest') {
 }
 
 export async function deleteAllTasksForUser(ownerId) {
+  if (!ownerId) return;
   if (getDbStatus() === 'mongodb') {
     await Task.deleteMany({ userId: ownerId });
     return;
   }
-  memoryTasks = memoryTasks.filter((t) => (t.userId || 'guest') !== ownerId);
+  const remaining = getLocalTasks().filter((t) => String(t.userId) !== String(ownerId));
+  setLocalTasks(remaining);
 }
 
 function computeSummary(tasks) {
@@ -392,11 +128,9 @@ function computeSummary(tasks) {
 
 export async function getTasks(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
-    const dbMode = getDbStatus();
+    const ownerId = req.user.id;
     const tasks = await getAllTasksRaw(ownerId);
     res.json({
-      dbMode,
       summary: computeSummary(tasks),
       tasks,
     });
@@ -407,7 +141,7 @@ export async function getTasks(req, res, next) {
 
 export async function createTask(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const {
       title,
       category = 'Coding',
@@ -453,7 +187,7 @@ export async function createTask(req, res, next) {
 
     const payload = {
       userId: ownerId,
-      title: String(title).trim(),
+      title: String(title).trim().slice(0, 140),
       category,
       taskType: cleanType,
       priority: ['low', 'medium', 'high'].includes(priority) ? priority : 'medium',
@@ -474,13 +208,14 @@ export async function createTask(req, res, next) {
       return res.status(201).json(created);
     }
 
+    const nowISO = new Date().toISOString();
     const created = {
-      _id: cleanType === 'daily' ? `daily-${Date.now()}` : `mem-${Date.now()}`,
+      _id: `${cleanType === 'daily' ? 'daily' : 'task'}_${crypto.randomBytes(8).toString('hex')}`,
       ...payload,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: nowISO,
+      updatedAt: nowISO,
     };
-    memoryTasks = [created, ...memoryTasks];
+    setLocalTasks([created, ...getLocalTasks()]);
     return res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -492,7 +227,6 @@ function applyStatusTransition(current, { status, completed, toggleDate, dateSta
   const failedSet = new Set(current.failedDates || []);
   const isUntimedDaily = current.taskType === 'daily';
 
-  // Explicit per-date Tick ('completed') / Cross ('failed') / Clear ('none') action
   if (dateStatus && dateStatus.date && /^\d{4}-\d{2}-\d{2}$/.test(String(dateStatus.date))) {
     const targetDay = String(dateStatus.date);
     const state = dateStatus.state;
@@ -540,8 +274,6 @@ function applyStatusTransition(current, { status, completed, toggleDate, dateSta
     };
   }
 
-  // For untimed daily routine tasks, toggling a date only checks/unchecks that date
-  // while keeping the recurring daily task permanently active on the Dashboard.
   if (isUntimedDaily && toggleDate) {
     if (completedSet.has(toggleDate)) {
       completedSet.delete(toggleDate);
@@ -612,7 +344,7 @@ function applyStatusTransition(current, { status, completed, toggleDate, dateSta
 
 export async function updateTask(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const { id } = req.params;
     const {
       title,
@@ -638,7 +370,7 @@ export async function updateTask(req, res, next) {
       const existing = await Task.findOne({ _id: id, userId: ownerId });
       if (!existing) return res.status(404).json({ message: 'Task not found.' });
 
-      if (title !== undefined) existing.title = String(title).trim();
+      if (title !== undefined) existing.title = String(title).trim().slice(0, 140);
       if (category !== undefined) existing.category = category;
       if (taskType !== undefined && ['timed', 'daily'].includes(taskType)) {
         existing.taskType = taskType;
@@ -695,10 +427,11 @@ export async function updateTask(req, res, next) {
       return res.json(saved);
     }
 
-    const idx = memoryTasks.findIndex((t) => t._id === id && (t.userId || 'guest') === ownerId);
+    const tasks = getLocalTasks();
+    const idx = tasks.findIndex((t) => t._id === id && String(t.userId) === String(ownerId));
     if (idx === -1) return res.status(404).json({ message: 'Task not found.' });
 
-    const current = memoryTasks[idx];
+    const current = tasks[idx];
     const nextType =
       taskType !== undefined && ['timed', 'daily'].includes(taskType)
         ? taskType
@@ -741,7 +474,7 @@ export async function updateTask(req, res, next) {
 
     const updated = {
       ...current,
-      title: title !== undefined ? String(title).trim() : current.title,
+      title: title !== undefined ? String(title).trim().slice(0, 140) : current.title,
       category: category !== undefined ? category : current.category,
       taskType: nextType,
       priority:
@@ -769,7 +502,9 @@ export async function updateTask(req, res, next) {
       updatedAt: new Date().toISOString(),
     };
 
-    memoryTasks[idx] = updated;
+    const nextTasks = [...tasks];
+    nextTasks[idx] = updated;
+    setLocalTasks(nextTasks);
     return res.json(updated);
   } catch (err) {
     next(err);
@@ -778,7 +513,7 @@ export async function updateTask(req, res, next) {
 
 export async function deleteTask(req, res, next) {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const { id } = req.params;
 
     if (getDbStatus() === 'mongodb') {
@@ -787,9 +522,12 @@ export async function deleteTask(req, res, next) {
       return res.json({ message: 'Task deleted.', id });
     }
 
-    const before = memoryTasks.length;
-    memoryTasks = memoryTasks.filter((t) => !(t._id === id && (t.userId || 'guest') === ownerId));
-    if (memoryTasks.length === before) return res.status(404).json({ message: 'Task not found.' });
+    const tasks = getLocalTasks();
+    const remaining = tasks.filter((t) => !(t._id === id && String(t.userId) === String(ownerId)));
+    if (remaining.length === tasks.length) {
+      return res.status(404).json({ message: 'Task not found.' });
+    }
+    setLocalTasks(remaining);
     return res.json({ message: 'Task deleted.', id });
   } catch (err) {
     next(err);

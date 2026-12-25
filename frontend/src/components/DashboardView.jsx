@@ -20,6 +20,7 @@ import { AiCoachWidget } from './AiCoachWidget.jsx';
 
 export function DashboardView({
   user,
+  isAuthenticated,
   tasks,
   loading,
   activeTimer,
@@ -37,9 +38,9 @@ export function DashboardView({
 }) {
   const todayISO = formatLocalDateISO();
 
-  // Independent collapsible dropdowns inside the unified Today's Tasks box
-  const [timerOpen, setTimerOpen] = useState(true);
-  const [dailyOpen, setDailyOpen] = useState(true);
+  // Independent collapsible dropdowns inside the unified Today's Tasks box (collapsed by default)
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [dailyOpen, setDailyOpen] = useState(false);
 
   const dailyTasks = useMemo(() => tasks.filter((t) => t.taskType === 'daily'), [tasks]);
 
@@ -288,8 +289,8 @@ export function DashboardView({
 
       {/* Right Column (lg:col-span-5): Quotes & Poetry (top) + DevTracker AI Chat & Voice (bottom) */}
       <aside className="lg:col-span-5 space-y-5">
-        <QuotesPoetryWidget />
-        <AiCoachWidget user={user} />
+        <QuotesPoetryWidget isAuthenticated={isAuthenticated} />
+        <AiCoachWidget key={user?.id || 'locked'} user={user} />
       </aside>
     </section>
   );

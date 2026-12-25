@@ -20,7 +20,7 @@ const taskSchema = new mongoose.Schema(
   {
     userId: {
       type: String,
-      default: 'guest',
+      required: true,
       index: true,
     },
     title: {
@@ -91,6 +91,9 @@ const taskSchema = new mongoose.Schema(
     // Backwards-compatible flat mirrors for simple reads
     reminderTime: { type: String, default: '' },
     reminderEnabled: { type: Boolean, default: false },
+    // Server-side reminder scheduler deduplication
+    lastReminderKey: { type: String, default: '' },
+    lastReminderSentAt: { type: Date, default: null },
   },
   {
     timestamps: true,

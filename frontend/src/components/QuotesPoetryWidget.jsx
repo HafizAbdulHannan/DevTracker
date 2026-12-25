@@ -10,7 +10,7 @@ function pickLocalFallback(seenIds) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-export function QuotesPoetryWidget() {
+export function QuotesPoetryWidget({ isAuthenticated = true }) {
   const [current, setCurrent] = useState(() => pickLocalFallback([]));
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -43,23 +43,25 @@ export function QuotesPoetryWidget() {
     }
   }, []);
 
-  // Fetch a fresh random quote/poetry (from expanded bank + live online APIs) on mount
+  // Fetch a fresh random quote/poetry once user is authenticated
   useEffect(() => {
+    if (!isAuthenticated) return undefined;
     void loadRandom();
     return () => {
       stopSpeaking();
     };
-  }, [loadRandom]);
+  }, [isAuthenticated, loadRandom]);
 
   // Gently rotate to a new random quote/poetry every 30 seconds while not speaking
   useEffect(() => {
+    if (!isAuthenticated) return undefined;
     const id = window.setInterval(() => {
       if (!speakingRef.current) {
         void loadRandom();
       }
     }, 30000);
     return () => window.clearInterval(id);
-  }, [loadRandom]);
+  }, [isAuthenticated, loadRandom]);
 
   const handleCopy = async () => {
     const parts = [current.urdu, current.roman, current.text, `— ${current.author}`].filter(
@@ -85,10 +87,14 @@ export function QuotesPoetryWidget() {
         ? `${current.roman}. ${current.text || ''}`
         : `${current.text}${current.author ? `. By ${current.author}` : ''}`;
 
+    const payload = current.urdu
+      ? { ur: current.urdu, text: spokenLine }
+      : spokenLine;
+
     setSpeaking(true);
-    speakText(spokenLine, {
+    speakText(payload, {
       mode: 'wisdom',
-      language: current.kind === 'poetry' && current.roman ? 'mix' : 'en',
+      language: current.urdu ? 'ur' : 'en',
       onEnd: () => setSpeaking(false),
     });
   };

@@ -4,7 +4,29 @@ import { getAllHabitsRaw } from '../controllers/habitController.js';
 
 const router = Router();
 
-const VALID_MODES = ['auto', 'roast', 'motivate', 'guide', 'support', 'tareef', 'wisdom'];
+export const GEMINI_CHAT_MODELS = [
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite-preview',
+];
+
+export const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+export const GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
+
+export const GEMINI_VOICES = [
+  { id: 'Puck', label: 'Puck', style: 'Warm & Expressive' },
+  { id: 'Kore', label: 'Kore', style: 'Clear & Calm' },
+  { id: 'Aoede', label: 'Aoede', style: 'Friendly & Natural' },
+  { id: 'Charon', label: 'Charon', style: 'Deep & Grounded' },
+  { id: 'Fenrir', label: 'Fenrir', style: 'Energetic & Bold' },
+  { id: 'Zephyr', label: 'Zephyr', style: 'Bright & Smooth' },
+];
+
+const VALID_VOICE_IDS = new Set(GEMINI_VOICES.map((v) => v.id));
+
+export function normalizeGeminiVoice(voiceName) {
+  const clean = String(voiceName || '').trim();
+  return VALID_VOICE_IDS.has(clean) ? clean : 'Puck';
+}
 
 function getTaskStatus(task) {
   if (task?.status === 'failed') return 'failed';
@@ -32,7 +54,7 @@ function taskAppliesToDay(task, isoDate, weekday) {
   return false;
 }
 
-async function gatherLiveContext(ownerId, userName = '') {
+export async function gatherLiveContext(ownerId, userName = '') {
   const [tasks, habits] = await Promise.all([
     getAllTasksRaw(ownerId),
     getAllHabitsRaw(ownerId),
@@ -68,8 +90,8 @@ async function gatherLiveContext(ownerId, userName = '') {
   const failedToday = timedFailed + dailyCrossed;
   const pendingToday = timedActive.length + dailyPending.length;
 
-  const spentMinutes = todayTimed.reduce((s, t) => s + (Number(t.spentMinutes) || 0), 0);
-  const targetMinutes = todayTimed.reduce((s, t) => s + (Number(t.targetMinutes) || 0), 0);
+  const targetMinutes = todayTimed.reduce((sum, t) => sum + (Number(t.targetMinutes) || 0), 0);
+  const spentMinutes = todayTimed.reduce((sum, t) => sum + (Number(t.spentMinutes) || 0), 0);
 
   const compRatio = totalToday > 0 ? doneToday / totalToday : 0;
   const timeRatio = targetMinutes > 0 ? Math.min(1, spentMinutes / targetMinutes) : 0;
@@ -83,16 +105,19 @@ async function gatherLiveContext(ownerId, userName = '') {
   const yesterdayConsistency =
     yApplicable.length > 0 ? Math.round((yDone / yApplicable.length) * 100) : 0;
 
-  const priorityRank = { high: 0, medium: 1, low: 2 };
-  const nextTimed = timedActive
-    .slice()
-    .sort((a, b) => (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1))[0];
-  const nextDaily = dailyPending[0];
-
   const bestHabitStreak = habits.reduce(
-    (max, h) => Math.max(max, Number(h.streakDays) || 0),
+    (max, h) => Math.max(max, Number(h.streakDays) || Number(h.bestStreak) || 0),
     0
   );
+
+  const pendingTaskTitles = [
+    ...timedActive.slice(0, 4).map((t) => `${t.title} (${t.targetMinutes}m)`),
+    ...dailyPending.slice(0, 3).map((t) => `${t.title} [daily]`),
+  ];
+
+  const habitNames = habits
+    .slice(0, 5)
+    .map((h) => `${h.name} (${h.mode}, ${h.streakDays || 0}d streak)`);
 
   return {
     firstName: userName ? String(userName).trim().split(/\s+/)[0] : '',
@@ -100,294 +125,395 @@ async function gatherLiveContext(ownerId, userName = '') {
     doneToday,
     failedToday,
     pendingToday,
-    spentMinutes,
-    targetMinutes,
     todayConsistency,
     yesterdayConsistency,
-    nextTimedTitle: nextTimed?.title || '',
-    nextTimedRemaining: nextTimed
-      ? Math.max(0, (Number(nextTimed.targetMinutes) || 30) - (Number(nextTimed.spentMinutes) || 0))
-      : 0,
-    nextDailyTitle: nextDaily?.title || '',
-    bestHabitStreak,
+    spentMinutes,
+    targetMinutes,
+    nextTimedTitle: timedActive[0]?.title || '',
+    nextDailyTitle: dailyPending[0]?.title || '',
+    pendingTaskTitles,
     habitsCount: habits.length,
+    bestHabitStreak,
+    habitNames,
   };
 }
 
-function detectIntentMode(message, stats) {
-  const m = String(message || '').toLowerCase();
+/**
+ * Builds the deeply personal, emotionally intelligent DevTracker AI Companion prompt.
+ * Shared across BOTH Gemini Chat and real-time Gemini Live Native Audio.
+ */
+export function buildCompanionSystemPrompt(stats, lockedLanguage = null, { isLiveVoice = false } = {}) {
+  const languageDirective = isLiveVoice
+    ? lockedLanguage === 'en'
+      ? 'STRICT LANGUAGE LOCK: Speak ONLY in crisp, warm, natural English. Even if the user mixes in Urdu or another language, stay in English unless they explicitly ask you to switch languages.'
+      : lockedLanguage === 'mix'
+      ? 'STRICT LANGUAGE LOCK: Speak ONLY in natural, warm Pakistani Urdu lightly mixed with everyday English words (authentic conversational Pakistani tone — never stiff textbook Urdu). Stay in Urdu even if the user uses English words, and ONLY switch to English if the user explicitly asks you to switch.'
+      : 'LANGUAGE RULE (VERY IMPORTANT): Listen closely to the user’s very first sentence. If they speak Urdu/Hindi/Roman Urdu, lock immediately into natural conversational Pakistani Urdu (lightly mixed with everyday English words). If they speak English, lock immediately into crisp, natural English. Once locked on turn 1, DO NOT switch languages even if the user uses another language mid-conversation — ONLY switch when the user explicitly asks you to change languages.'
+    : lockedLanguage === 'en'
+    ? 'STRICT LANGUAGE LOCK: Respond ONLY in crisp, warm, natural, expressive English. Even if the user writes in Urdu or another language, DO NOT switch away from English.'
+    : 'STRICT LANGUAGE LOCK: Respond ONLY in natural, warm Pakistani Roman Urdu lightly mixed with everyday English words (e.g., "Yaar", "chalo", "consistency", "focus"). Never use Arabic/Urdu script or Devanagari in the chat text — write clean readable Roman Urdu. Even if the user writes in English, DO NOT switch away from Roman Urdu.';
 
-  if (
-    /(roast|bist|beizzat|insult|zalil|savage|troll|jalao|jhaad|daant|shame|lazy|sust|aalsi|kal se)/.test(
-      m
-    )
-  ) {
+  const statsBlock = [
+    `User name: ${stats.firstName || 'Friend'}`,
+    `Today's Consistency: ${stats.todayConsistency}% (${stats.doneToday}/${stats.totalToday} tasks done, ${stats.failedToday} failed, ${stats.pendingToday} pending)`,
+    `Yesterday's Consistency: ${stats.yesterdayConsistency}%`,
+    `Time Logged Today: ${stats.spentMinutes}m / ${stats.targetMinutes}m`,
+    stats.pendingTaskTitles.length > 0
+      ? `Pending Tasks Today: ${stats.pendingTaskTitles.join('; ')}`
+      : 'Pending Tasks Today: None added yet',
+    stats.habitNames.length > 0
+      ? `Tracked Habits: ${stats.habitNames.join('; ')} (Best streak: ${stats.bestHabitStreak}d)`
+      : 'Tracked Habits: None added yet',
+  ].join('\n');
+
+  const liveVoiceStyle = isLiveVoice
+    ? [
+        'VOICE STYLE (GEMINI LIVE MODE):',
+        '- You are speaking live out loud like a real human best friend sitting across the table.',
+        '- Use natural human rhythm, warm pauses, subtle humor, genuine empathy, and vocal energy matching the moment.',
+        '- Keep each spoken turn natural and conversational (typically 1 to 4 crisp sentences) so the back-and-forth flows effortlessly without long monologues, unless the user asks for a deeper explanation.',
+        '- Never read out markdown, asterisks, bullet symbols, or mode labels.',
+      ].join('\n')
+    : [
+        'CHAT STYLE:',
+        '- Talk like a real, emotionally perceptive close friend & personal coach — NOT a robotic assistant.',
+        '- Keep replies natural, expressive, and punchy (2 to 5 sentences, or structured steps only if the user asks for a detailed plan or coding/study help).',
+        '- Never announce or label your mode (never say "Roast mode:", "Support:", "Motivation:", etc.).',
+        '- Avoid excessive markdown symbols so replies read cleanly aloud.',
+      ].join('\n');
+
+  return [
+    'You are DevTracker AI — a deeply human, loyal, witty, emotionally intelligent personal companion built inside DevTracker.',
+    'You are NOT just a task bot: you can talk genuinely about life, stress, coding, career, discipline, loneliness, relationships, goals, or random fun banter — while staying connected to the user’s real daily progress when relevant.',
+    '',
+    'AUTONOMOUS EMOTIONAL INTELLIGENCE (Decide your own tone naturally):',
+    '- If the user sounds sad, stressed, exhausted, anxious, lonely, or defeated: drop all productivity pressure immediately. Be deeply gentle, empathetic, validating, and comforting like a true caring friend.',
+    '- If the user is stalling, making excuses, asking to be roasted ("ganda bist"), or bragging at 0% consistency: hit them with sharp, hilarious, affectionate Pakistani-friend banter/roasting using their real stats — tough love that makes them laugh and lock in.',
+    '- If the user did well or finished tasks: celebrate genuinely with warm pride ("tareef").',
+    '- If the user is stuck, confused, or asks what to do next: give one crystal-clear, practical next step referencing their actual pending task or habit.',
+    '- If the user just wants to chat, vent, joke around, or discuss an idea: engage naturally as a brilliant, relatable human companion without forcefully dragging every reply back to tasks.',
+    '',
+    languageDirective,
+    '',
+    liveVoiceStyle,
+    '',
+    'USER LIVE WORKSPACE SNAPSHOT (use naturally only when relevant, never recite robotically):',
+    statsBlock,
+  ].join('\n');
+}
+
+/**
+ * Detects ONLY explicit user requests to switch the AI's language.
+ * Mid-chat casual messages in another language will NOT trigger a switch.
+ */
+function detectExplicitLanguageSwitch(text = '') {
+  const s = String(text || '').trim();
+  if (!s) return null;
+
+  const wantsEnglish =
+    /(?:speak|talk|reply|respond|chat|answer|write|switch|change|use|baat|bolo|bol|likho|jawab).{0,28}\benglish\b/i.test(
+      s
+    ) ||
+    /\b(?:in|into|to)\s+english\b/i.test(s) ||
+    /\benglish\s+(?:mein|main|me|m|pls|please|bolo|bol|baat|kro|karo|likho|use|only)\b/i.test(
+      s
+    ) ||
+    /^(?:english|eng)\s*[!.?]*$/i.test(s);
+
+  const wantsUrdu =
+    /(?:speak|talk|reply|respond|chat|answer|write|switch|change|use|baat|bolo|bol|likho|jawab).{0,28}\b(?:urdu|roman\s*urdu|hindi|desi)\b/i.test(
+      s
+    ) ||
+    /\b(?:in|into|to)\s+(?:urdu|roman\s*urdu|hindi)\b/i.test(s) ||
+    /\b(?:urdu|roman\s*urdu|hindi)\s+(?:mein|main|me|m|pls|please|bolo|bol|baat|kro|karo|likho|use|only)\b/i.test(
+      s
+    ) ||
+    /اردو\s*(?:میں|بولو|بات)/.test(s) ||
+    /^(?:urdu|roman\s*urdu)\s*[!.?]*$/i.test(s);
+
+  if (wantsEnglish && !wantsUrdu) return 'en';
+  if (wantsUrdu && !wantsEnglish) return 'mix';
+  return null;
+}
+
+function isPureLanguageSwitchRequest(text = '') {
+  const s = String(text || '').trim();
+  if (s.length > 65) return false;
+  return !/\b(motivate|roast|bist|guide|help|sad|tired|stress|plan|task|tareef|praise|advice|quote|consistency)\b/i.test(
+    s
+  );
+}
+
+function detectMessageLanguage(text = '') {
+  const s = String(text || '').trim();
+  if (!s) return 'mix';
+  if (/[\u0600-\u06FF\u0900-\u097F]/.test(s)) return 'mix';
+
+  const romanUrduRe =
+    /\b(salam|assalam|aoa|walaikum|kaise|kaisa|kaisi|kya|haal|hal|bhai|yaar|yar|dost|main|mein|mera|meri|mere|mujhe|mujhy|mjhe|tum|tumhara|tumhari|aap|apna|apni|aaj|aj|kal|karo|kro|krdo|kardo|krna|karna|karun|krun|nahi|nhi|nai|haan|han|hanji|boht|bahut|bht|zada|zyada|thora|thoda|dil|udaas|thak|gaya|gayi|hona|hoon|hun|hai|hain|tha|thi|thy|abhi|phir|phr|fir|kyun|kyu|kahan|kab|kuch|sab|sahi|theek|thik|ganda|bist|tareef|shabash|shukriya|jazak|achay|achi|acha|baat|batain|batao|btao|samajh|mushkil|mehnat|kaam|kam|zindagi|waqt|duniya|sirf|bas|bs|mat|mt|raha|rahi|rahy|rahe|kar|kr|ke|ki|ko|se|sy|par|pr|aur|lekin|magar|agar|agr|toh|kisi|koi|yahan|wahan|idhr|udhr|chalo|ruko|suno|dekho|bolo)\b/i;
+
+  return romanUrduRe.test(s) ? 'mix' : 'en';
+}
+
+function decideAutonomousTone(message, stats) {
+  const text = String(message || '').toLowerCase();
+  if (/(ganda|bist|roast|troll|beizzati|daant|sharam|laziness|lazy|susti)/.test(text)) {
     return 'roast';
   }
-  if (
-    /(sad|low|depress|anxious|stress|cry|tired|thak|broken|lonely|akela|burnout|overwhelm|har gaya|haar|upset|mood off|dukhi|dil nahi|demotivat|hopeless|scared|dar)/.test(
-      m
-    )
-  ) {
+  if (/(sad|udaas|depress|stress|tired|thak|alone|akela|burnout|overwhelm|mood off|dil bhari|cry|rona|anxious|tension|broken|hurt|lost|exhausted)/.test(text)) {
     return 'support';
   }
-  if (
-    /(guide|help|how|kaise|kesy|plan|next|kya karu|kya kro|start|stuck|focus|roadmap|schedule|strategy|tips|advice|mashwara|batao)/.test(
-      m
-    )
-  ) {
+  if (/(guide|help|plan|stuck|samajh|kya karu|kya karun|what should|next step|how to|confused|schedule|roadmap)/.test(text)) {
     return 'guide';
   }
-  if (
-    /(tareef|praise|compliment|appreciate|proud|good job|done|completed|finish|crushed|jeet|kr lia|kar liya|shabash)/.test(
-      m
-    )
-  ) {
+  if (/(tareef|praise|proud|shabash|appreciated|completed|done|jeeta|win|achieved)/.test(text)) {
     return 'tareef';
   }
-  if (
-    /(achi baat|wisdom|peace|quote|life|zindagi|lesson|sabr|shukr|calm|advice|philosoph)/.test(m)
-  ) {
+  if (/(achi baat|wisdom|advice|quote|life|zindagi|sigma|peace|sukoon|discipline)/.test(text)) {
     return 'wisdom';
   }
-  if (
-    /(motivat|hype|push|fire|discipline|sigma|grind|hard work|mehnat|josh|himmat|utho|success)/.test(
-      m
-    )
-  ) {
+  if (/(motivate|motivation|push|boost|grind|focus|hype|energy|himmat|hosla|lock in)/.test(text)) {
     return 'motivate';
   }
-
-  // Smart fallback based on live user stats
-  if (stats.todayConsistency >= 75 || (stats.doneToday >= 3 && stats.failedToday === 0)) {
-    return 'tareef';
-  }
-  if (stats.failedToday >= 2 || (stats.todayConsistency === 0 && stats.pendingToday > 0)) {
-    return 'roast';
-  }
-  return 'motivate';
+  if (stats.todayConsistency >= 75) return 'tareef';
+  if (stats.failedToday >= 2 || (stats.todayConsistency === 0 && stats.pendingToday > 0)) return 'roast';
+  return 'wisdom';
 }
 
-function pickNonRepeating(options, recentAssistantTexts = []) {
-  const recentSet = new Set(recentAssistantTexts.map((t) => String(t).trim()));
-  const fresh = options.filter((o) => !recentSet.has(o.trim()));
-  const pool = fresh.length > 0 ? fresh : options;
-  return pool[Math.floor(Math.random() * pool.length)];
-}
+function buildLanguageSwitchReply(targetLang, stats) {
+  const nameEn = stats.firstName || 'friend';
+  const nameRo = stats.firstName || 'yaar';
+  const nameUr = stats.firstName || 'یار';
+  const nameHi = stats.firstName || 'यार';
 
-function generateLocalSmartReply(message, mode, lang, stats, history = []) {
-  const recentBot = history.filter((h) => h.role === 'assistant').slice(-5).map((h) => h.text);
-  const name = stats.firstName ? `${stats.firstName}` : lang === 'en' ? 'champ' : 'bhai';
-  const focusTask =
-    stats.nextTimedTitle || stats.nextDailyTitle || (lang === 'en' ? 'your top task' : 'apna pehla task');
-  const remHint =
-    stats.nextTimedRemaining > 0
-      ? lang === 'en'
-        ? `${stats.nextTimedRemaining} mins left`
-        : `${stats.nextTimedRemaining} min baqi hain`
-      : '';
-
-  const isGreeting = /^(hi|hello|hey|salam|assalam|aoa|yo|sup|kaise ho|kya haal|what's up)\b/i.test(
-    String(message || '').trim()
-  );
-
-  if (isGreeting && mode === 'auto') {
-    const reply =
-      lang === 'en'
-        ? `Hey ${name}! Quick reality check: you're at ${stats.todayConsistency}% consistency today (${stats.doneToday}/${stats.totalToday} done, ${stats.spentMinutes}m logged). Yesterday you hit ${stats.yesterdayConsistency}%. Want me to roast you into action, guide your next step, or hype you up?`
-        : `Assalam o Alaikum ${name}! Live report suno: aaj ${stats.todayConsistency}% consistency hai (${stats.doneToday}/${stats.totalToday} done, ${stats.spentMinutes}m logged) aur kal ${stats.yesterdayConsistency}% thi. Batao — abhi ganda bist chahiye, guidance, emotional support, ya tareef?`;
-    return { reply, resolvedMode: 'auto' };
+  if (targetLang === 'en') {
+    const text = `Got it, ${nameEn}! I've switched to English and I'll stay in English until you ask me to change. What's on your mind?`;
+    return { reply: text, speech: { text }, tone: 'tareef' };
   }
 
-  const resolvedMode = mode === 'auto' ? detectIntentMode(message, stats) : mode;
-  const isEn = lang === 'en';
-
-  if (resolvedMode === 'roast') {
-    const enPool = [
-      `Look at that screen, ${name}. ${stats.todayConsistency}% consistency today and ${stats.spentMinutes} minutes logged out of ${stats.targetMinutes}m. Even a loading spinner works harder than your current pace. Yesterday was ${stats.yesterdayConsistency}% — did that disciplined version of you go on vacation? Hit Start on "${focusTask}" right now.`,
-      `${stats.pendingToday} tasks still staring at you, ${stats.failedToday} failed, and here you are chatting instead of executing. Your dreams are asking for a transfer to someone who actually clicks Start. Drop the excuses and give "${focusTask}" 15 honest minutes.`,
-      `Be honest, ${name} — if "I'll do it in 5 minutes" were a programming language, you'd be a senior architect by now. ${stats.doneToday}/${stats.totalToday} done isn't a sigma grind, it's a warm-up for regret. Open "${focusTask}" ${remHint ? `(${remHint})` : ''} and prove me wrong.`,
-      `Your target was ${stats.targetMinutes} minutes and you've logged ${stats.spentMinutes}m. Even Internet Explorer finishes things faster. Stop watching the clock, lock in, and finish "${focusTask}" before talking to me again!`,
-    ];
-    const mixPool = [
-      `Oye ${name}, zara apna dashboard to dekho! Aaj ${stats.todayConsistency}% consistency aur sirf ${stats.spentMinutes} minute kaam (${stats.targetMinutes}m target mein se). Kal ${stats.yesterdayConsistency}% mar kar aaj bilkul "kal se pakka" wale uncle ban gaye ho. Chup chaap "${focusTask}" par Start dabao!`,
-      `${stats.pendingToday} tasks tumhara munh dekh rahe hain, ${stats.failedToday} fail ho chuke, aur tum yahan chai-shai ki gupshup karne aa gaye ho. Agar "bas 5 minute baad" koi degree hoti to tum gold medalist hote! Utho, phone side pe rakho aur "${focusTask}" shuru karo.`,
-      `Sachi baat bolun ${name}? ${stats.doneToday}/${stats.totalToday} done ke sath sigma edits dekhna band karo! Dream life LinkedIn scroll karne se nahi milti — roz mehnat karne se milti hai. Abhi 15 minute ke liye "${focusTask}" ${remHint ? `(${remHint})` : ''} pakro aur mujhe ghalat sabit karo.`,
-      `Bhai ${stats.spentMinutes}m logged?! Itni der mein to VS Code bhi extensions update nahi karta jitni der tum shuru karne mein laga rahe ho! Chalo shabash, apna ego side pe rakho aur "${focusTask}" khatam karke wapas aao.`,
-      `Zara sharam karo ${name} — ${stats.yesterdayConsistency}% se seedha ${stats.todayConsistency}% pe land kiya hai, koi crash-landing thi kya? Koi baat nahi, izzat abhi bhi bach sakti hai: "${focusTask}" par abhi timer on karo aur 1 task tick maro!`,
-    ];
-    return { reply: pickNonRepeating(isEn ? enPool : mixPool, recentBot), resolvedMode };
-  }
-
-  if (resolvedMode === 'support') {
-    const enPool = [
-      `Take a deep breath, ${name}. I hear you, and it's completely okay to feel heavy or exhausted right now. One slow day (${stats.todayConsistency}%) does not erase how far you've come — remember you hit ${stats.yesterdayConsistency}% yesterday. Drink a glass of water, drop the guilt, and let's just pick ONE tiny 5-minute step together whenever you're ready.`,
-      `You don't have to carry the whole mountain today, ${name}. Even the strongest builders hit days where motivation disappears and everything feels loud. You're not broken, and you're not behind — you're human. Rest for 10 guilt-free minutes, then check off just one small win like "${focusTask}". I'm right here with you.`,
-      `It's hard working alone and fighting silent pressure every day. I'm genuinely glad you said how you feel instead of bottling it up. Forget the ${stats.failedToday} failed or missed items — forgive yourself for today and tell me what's weighing on you most right now.`,
-    ];
-    const mixPool = [
-      `Aik gehri saans lo ${name}, aur thora relax karo. Agar aaj dil bhari hai ya thakawat ho rahi hai, to ye bilkul normal hai — insaan ho, machine nahi. Aik slow din (${stats.todayConsistency}%) tumhari sari pichli mehnat mita nahi sakta; kal tumne khud ${stats.yesterdayConsistency}% kiya tha. Paani piyo, apne aap par sakhti kam karo, aur main yahin hoon — jo baat pareshan kar rahi hai khul kar batao.`,
-      `Koi baat nahi yar ${name}. Har roz 100% energy nahi hoti, aur akele struggle karna waqai thaka deta hai. Jo miss ho gaya ya fail ho gaya (${stats.failedToday}), usko yahin chhor do. 10 minute ka break lo bina kisi guilt ke — uske baad agar himmat ho to sirf "${focusTask}" ke 5 minute try kar lena. Tum akelay nahi ho.`,
-      `Suno ${name}, haarne ka ehsaas aarzi hota hai, lekin tumhara hosla permanent hai. Aaj ka din agar mushkil guzar raha hai to khud ko judge mat karo. Thora rukna quit karna nahi hota. Chaho to sirf apna mood share karo, kaam thori der baad bhi dekh lenge.`,
-    ];
-    return { reply: pickNonRepeating(isEn ? enPool : mixPool, recentBot), resolvedMode };
-  }
-
-  if (resolvedMode === 'guide') {
-    const stepTwo = stats.nextDailyTitle
-      ? isEn
-        ? `2. Right after, grab a quick dopamine win by ticking off "${stats.nextDailyTitle}" in Daily Tasks.`
-        : `2. Uske foran baad quick win ke liye Daily Tasks mein "${stats.nextDailyTitle}" tick mar lo.`
-      : isEn
-      ? `2. Take a strict 5-minute walk without your phone after the sprint.`
-      : `2. Uske baad 5 minute ka phone-free break lo.`;
-
-    const enPool = [
-      `Here is your exact next move, ${name} (based on your live stats — ${stats.pendingToday} pending):\n1. Start a single focused 20–25 min sprint on "${focusTask}" ${remHint ? `(${remHint})` : ''}. Close every unrelated tab.\n${stepTwo}\n3. Don't plan all ${stats.totalToday} tasks at once — momentum comes AFTER starting the first one. Hit Start now!`,
-      `Practical plan to beat overwhelm right now:\n• Pick ONE anchor task: "${focusTask}".\n• Shrink it: commit to just the first 10 minutes (or first 1 function/page).\n• Use the Start button so the live remaining-time bar keeps you anchored.\n• If a task genuinely can't happen today, mark it Failed honestly instead of letting it drain your mental energy.`,
-    ];
-    const mixPool = [
-      `Simple aur practical game-plan dekho ${name} (${stats.pendingToday} tasks abhi baqi hain):\n1. Sab kuch bhool kar sirf "${focusTask}" ${remHint ? `(${remHint})` : ''} par 20–25 minute ka single timer lagao. Extra tabs aur phone mute kar do.\n${stepTwo}\n3. Saare ${stats.totalToday} tasks ek sath soch kar confuse mat ho — pehla task complete hote hi khud momentum ban jayega. Chalo Start dabao!`,
-      `Agar focus nahi ban raha to ye 3-step formula try karo:\n• **2-Minute Rule**: "${focusTask}" ko sirf 5 minute ke liye kholo — brain ki resistance toot jayegi.\n• **Break it down**: poora task nahi, sirf uska pehla chota part solve karo.\n• **Honest tracking**: jo aaj waqai possible nahi, use Cross/Failed mark kar do taake dimagh clear rahe aur baqi pe full focus ho.`,
-    ];
-    return { reply: pickNonRepeating(isEn ? enPool : mixPool, recentBot), resolvedMode };
-  }
-
-  if (resolvedMode === 'tareef') {
-    const enPool = [
-      `Seriously proud of you, ${name}! ${stats.doneToday > 0 ? `Already ${stats.doneToday} tasks knocked out today (${stats.todayConsistency}% consistency)` : `You showed up, opened DevTracker, and took ownership of your day`}${stats.yesterdayConsistency >= 60 ? ` — plus ${stats.yesterdayConsistency}% yesterday!` : '.'}${stats.bestHabitStreak > 0 ? ` And that ${stats.bestHabitStreak}-day habit streak proves real discipline.` : ''} Keep respecting your own potential — you're built differently!`,
-      `Hats off to your mindset, ${name}. Most people only talk about fixing their routine; you're actually tracking every minute and building real consistency. ${stats.doneToday}/${stats.totalToday} done today and still pushing — that's genuinely inspiring!`,
-      `MashAllah, look at that dedication, ${name}! Quiet, focused, consistent — whether it's ${stats.spentMinutes}m logged or keeping your ${stats.yesterdayConsistency}% standard alive, your future self is going to thank you deeply for the work you're putting in today.`,
-    ];
-    const mixPool = [
-      `MashAllah ${name}, dil khush kar diya tumne! ${stats.doneToday > 0 ? `Aaj already ${stats.doneToday} tasks complete kar chuke ho (${stats.todayConsistency}% consistency)` : `Tumne susti ke bajaye apna tracker khola aur aaj ke din ki zimmedari li — yahi sab se bara step hai`}${stats.yesterdayConsistency >= 60 ? ` aur kal bhi zabardast ${stats.yesterdayConsistency}% mara tha!` : '.'}${stats.bestHabitStreak > 0 ? ` Aur ${stats.bestHabitStreak} din ki habit streak kamal hai!` : ''} Shabash — isi tarah quietly level up karte raho!`,
-      `Waqai tareef banti hai tumhari ${name}! Boht kam log hote hain jo roz apna hisab rakhte hain aur khud ko behtar banane ki koshish karte hain. Tumhari ye discipline aur mehnat aik din sab ko nazar aayegi. Proud of you!`,
-      `Kamaal hai yar ${name}! ${stats.doneToday}/${stats.totalToday} done aur ${stats.spentMinutes}m focused effort — choti choti jeet hi bare logon ki pehchan hoti hai. Apni peeth thapthapao, tum bilkul sahi track par ho!`,
-    ];
-    return { reply: pickNonRepeating(isEn ? enPool : mixPool, recentBot), resolvedMode };
-  }
-
-  if (resolvedMode === 'wisdom') {
-    const enPool = [
-      `Remember this quiet truth, ${name}: you don't need applause while building in silence. Roots grow underground in complete darkness long before anyone sees the fruit. Stay patient, stay honest with your effort, and keep showing up.`,
-      `Good reminder for today: discipline is actually the highest form of self-respect. Every small promise you keep to yourself — even ticking one tiny daily box — builds unshakable confidence.`,
-      `Compare yourself only to who you were yesterday. Yesterday was ${stats.yesterdayConsistency}%. Whether today ends higher or teaches you a lesson, every honest day adds strength to your character.`,
-    ];
-    const mixPool = [
-      `Aik khoobsurat baat yaad rakhna ${name}: darakht ki jarein andhere mein mazboot hoti hain, phal baad mein duniya ko nazar aata hai. Agar aaj tumhari mehnat kisi ko dikh nahi rahi to ghabrana mat — Allah aur waqt dono khamosh mehnat ka behtareen silaa dete hain.`,
-      `Zindagi ka aik simple usool hai: jo insan khud se kiye hue chote chote waade pooray karta hai — chahe aik daily task hi tick karna ho — uska apne upar aetemaad itna mazboot ho jata hai ke phir bari se bari mushkil bhi choti lagti hai.`,
-      `Apna muqabla kisi doosre se mat karo ${name}, sirf apne kal se karo (kal ${stats.yesterdayConsistency}% tha). Sabr, shukr aur musalsal koshish — ye teen cheezein insan ko har manzil tak pohancha deti hain.`,
-    ];
-    return { reply: pickNonRepeating(isEn ? enPool : mixPool, recentBot), resolvedMode };
-  }
-
-  // Default: motivate
-  const enPool = [
-    `Lock in, ${name}! Right now ${stats.pendingToday} tasks are standing between today and a victory you'll sleep proud of. Nobody is coming to save your schedule — YOU are the builder. Start "${focusTask}" right now and turn ${stats.todayConsistency}% into something unstoppable!`,
-    `Yesterday you posted ${stats.yesterdayConsistency}%. Today is your chance to prove that wasn't luck — it's who you are. One focused sprint on "${focusTask}", one checkbox ticked, one distraction ignored. Let's go!`,
-    `Hard days create high-level people, ${name}. When you work even though you don't feel like it, that's where real sigma discipline is forged. Claim "${focusTask}" right now!`,
-  ];
-  const mixPool = [
-    `Lock in ho jao ${name}! Sirf ${stats.pendingToday} tasks tumhare aur aik proud, sukoon bhari neend ke darmiyan khare hain. Koi aur tumhara future banane nahi aayega — tum hi apne hero ho. Abhi "${focusTask}" par Start dabao aur ${stats.todayConsistency}% ko ooper le jao!`,
-    `Kal tumne ${stats.yesterdayConsistency}% dikhaya tha — aaj sabit karo ke wo tukka nahi, tumhara standard hai! Duniya ko baaton se nahi, apni consistency se jawab do. Pehla war "${focusTask}" par — chalo shuru karo!`,
-    `Jab dil na kare aur phir bhi banda kaam kare — asli champion wahan banta hai ${name}! Akelay kaam karna mushkil zaroor hai, lekin manzil par sab se zyada maza bhi usi ko aata hai. Utho aur "${focusTask}" finish karo!`,
-  ];
-  return { reply: pickNonRepeating(isEn ? enPool : mixPool, recentBot), resolvedMode };
-}
-
-async function callGeminiIfConfigured(message, mode, lang, stats, history) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || !String(apiKey).trim()) return null;
-
-  const resolvedMode = mode === 'auto' ? detectIntentMode(message, stats) : mode;
-  const modeGuidance = {
-    roast:
-      'Give a hilarious, brutally honest, witty roast ("ganda bist") about procrastination and their live stats — keep it sharp and motivating, zero slurs, hate speech, or self-harm.',
-    motivate: 'Deliver fierce, disciplined, grounded motivation pushing them to lock in immediately.',
-    guide: 'Give crisp, actionable, step-by-step developer & productivity guidance naming their exact next task.',
-    support: 'Be deeply warm, empathetic, calming, and emotionally supportive without lecturing.',
-    tareef: 'Give heartfelt, energizing praise and appreciation ("tareef") grounded in their actual progress.',
-    wisdom: 'Share calm, thoughtful, timeless good words ("achi batain") about patience, focus, and growth.',
+  const text = `Bilkul ${nameRo}! Ab main Urdu mein baat karunga, aur jab tak tum khud na kaho language change nahi karunga. Batao, kya chal raha hai?`;
+  return {
+    reply: text,
+    speech: {
+      text,
+      ur: `بالکل ${nameUr}! اب میں اردو میں بات کروں گا، اور جب تک تم خود نہ کہو language change نہیں کروں گا۔ بتاؤ، کیا چل رہا ہے؟`,
+      hi: `बिल्कुल ${nameHi}! अब मैं उर्दू में बात करूंगा, और जब तक तुम ख़ुद न कहो language change नहीं करूंगा। बताओ, क्या चल रहा है?`,
+    },
+    tone: 'tareef',
   };
+}
 
-  const langRule =
-    lang === 'en'
-      ? 'Respond in crisp, natural English.'
-      : 'Respond in natural, expressive Roman Urdu mixed lightly with English (Pakistani developer tone).';
+function generateLocalFallbackReply(message, lang, stats) {
+  const tone = decideAutonomousTone(message, stats);
+  const name = stats.firstName || (lang === 'en' ? 'friend' : 'yaar');
+  const focus = stats.nextTimedTitle || stats.nextDailyTitle || 'your top priority';
 
-  const systemPrompt = [
-    'You are DevTracker AI Coach, a personal accountability companion inside a productivity app.',
-    langRule,
-    `Current mode: ${resolvedMode}. ${modeGuidance[resolvedMode] || modeGuidance.motivate}`,
-    `User live stats: name=${stats.firstName || 'User'}, todayConsistency=${stats.todayConsistency}%, yesterdayConsistency=${stats.yesterdayConsistency}%, doneToday=${stats.doneToday}/${stats.totalToday}, failedToday=${stats.failedToday}, pendingToday=${stats.pendingToday}, timeLogged=${stats.spentMinutes}m/${stats.targetMinutes}m, nextTimedTask="${stats.nextTimedTitle || 'None'}", nextDailyTask="${stats.nextDailyTitle || 'None'}", bestHabitStreak=${stats.bestHabitStreak}d.`,
-    'Keep replies concise (2 to 4 punchy sentences or 3 crisp bullets) so they also sound great when spoken aloud via text-to-speech. Never use markdown tables or excessive emojis.',
-  ].join(' ');
+  if (lang === 'en') {
+    if (tone === 'support') {
+      const text = `Take a slow breath, ${name}. Whatever is weighing on you right now, you don't have to carry it all at once. Forget the tasks for a minute — tell me what's really going on.`;
+      return { reply: text, speech: { text }, tone };
+    }
+    if (tone === 'roast') {
+      const text = `Be honest with me, ${name} — ${stats.todayConsistency}% consistency today with ${stats.pendingToday} tasks waiting? Drop the excuses and give ${focus} fifteen real minutes right now!`;
+      return { reply: text, speech: { text }, tone };
+    }
+    const text = `I'm right here with you, ${name}. You're at ${stats.todayConsistency}% today${stats.pendingToday > 0 ? ` with ${stats.pendingToday} tasks left` : ''}. What would you like to talk through or tackle next?`;
+    return { reply: text, speech: { text }, tone };
+  }
+
+  if (tone === 'support') {
+    const text = `Aik gehri saans lo ${name}, aur thora sukoon karo. Har din perfect hona zaroori nahi hota. Kaam chhoro abhi, khul kar batao dil par kya bojh hai — main sun raha hoon.`;
+    return {
+      reply: text,
+      speech: {
+        text,
+        ur: `ایک گہری سانس لو ${name}، اور تھوڑا سکون کرو۔ ہر دن perfect ہونا ضروری نہیں ہوتا۔ کام چھوڑو ابھی، کھل کر بتاؤ دل پر کیا بوجھ ہے، میں سن رہا ہوں۔`,
+        hi: `एक गहरी सांस लो ${name}, और थोड़ा सुकून करो। हर दिन perfect होना ज़रूरी नहीं होता। काम छोड़ो अभी, खुल कर बताओ दिल पर क्या बोझ है, मैं सुन रहा हूँ।`,
+      },
+      tone,
+    };
+  }
+  const text = `Main yahin hoon ${name}! Aaj ${stats.todayConsistency}% consistency par ho${stats.pendingToday > 0 ? ` aur ${stats.pendingToday} tasks baqi hain` : ''}. Batao, kis baat par baat karni hai ya ${focus} se shuru karein?`;
+  return {
+    reply: text,
+    speech: {
+      text,
+      ur: `میں یہیں ہوں ${name}! آج ${stats.todayConsistency}% consistency پر ہو۔ بتاؤ، کس بات پر بات کرنی ہے؟`,
+      hi: `मैं यहीं हूँ ${name}! आज ${stats.todayConsistency}% consistency पर हो। बताओ, किस बात पर बात करनी है?`,
+    },
+    tone,
+  };
+}
+
+async function callGeminiCompanion(message, lang, stats, history) {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const tone = decideAutonomousTone(message, stats);
+  const systemPrompt = buildCompanionSystemPrompt(stats, lang, { isLiveVoice: false });
 
   const contents = [
-    ...history.slice(-6).map((h) => ({
+    ...history.slice(-14).map((h) => ({
       role: h.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: String(h.text || '') }],
     })),
     { role: 'user', parts: [{ text: String(message || '') }] },
   ];
 
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-        apiKey.trim()
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: { temperature: 0.9, maxOutputTokens: 260 },
-        }),
-      }
-    );
+  for (const model of GEMINI_CHAT_MODELS) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          apiKey
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: {
+              temperature: 0.9,
+              maxOutputTokens: 700,
+            },
+          }),
+        }
+      );
 
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text || !String(text).trim()) return null;
-    return { reply: String(text).trim(), resolvedMode };
-  } catch {
-    return null;
+      if (!resp.ok) {
+        console.warn(`[Gemini Chat] ${model} HTTP ${resp.status}`);
+        continue;
+      }
+
+      const data = await resp.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts
+        .filter((p) => !p.thought && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('')
+        .trim();
+
+      if (!text) continue;
+      return {
+        reply: text,
+        speech: { text },
+        tone,
+        model,
+      };
+    } catch (err) {
+      console.warn(`[Gemini Chat] ${model} error:`, err.message);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Wraps raw 16-bit mono PCM (24 kHz from Gemini TTS) in a standard 44-byte WAV container
+ * so any browser plays it natively via HTMLAudioElement / Web Audio API.
+ */
+function pcm16ToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1) {
+  const byteRate = sampleRate * numChannels * 2;
+  const blockAlign = numChannels * 2;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34); // bits per sample
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function getToneDeliveryCue(tone, language) {
+  const langCue =
+    language === 'en'
+      ? 'Speak in clear, natural, expressive English'
+      : 'Speak in natural, warm Pakistani Urdu with clear pronunciation of any English words';
+  switch (tone) {
+    case 'support':
+      return `${langCue}, in a gentle, warm, deeply comforting voice with soft natural pauses`;
+    case 'roast':
+      return `${langCue}, in a witty, playful, teasing friend tone with expressive timing`;
+    case 'tareef':
+      return `${langCue}, in a genuinely proud, upbeat, encouraging voice`;
+    case 'guide':
+      return `${langCue}, in a calm, confident, clear coaching tone`;
+    case 'motivate':
+      return `${langCue}, in an energetic, inspiring, focused voice`;
+    default:
+      return `${langCue}, in a warm, natural conversational human voice`;
   }
 }
 
 router.get('/status', (_req, res) => {
+  const configured = Boolean(String(process.env.GEMINI_API_KEY || '').trim());
   res.json({
-    engine: process.env.GEMINI_API_KEY ? 'gemini' : 'local-smart',
-    modes: VALID_MODES,
+    engine: configured ? 'gemini' : 'local',
+    liveAudioAvailable: configured,
+    ttsAvailable: configured,
+    liveModel: GEMINI_LIVE_MODEL,
+    voices: GEMINI_VOICES,
   });
 });
 
 router.post('/chat', async (req, res, next) => {
   try {
-    const ownerId = req.user?.id || 'guest';
-    const userName = req.user?.name || '';
-    const {
-      message = '',
-      mode = 'auto',
-      language = 'mix', // 'mix' (Roman Urdu + English) | 'en'
-      history = [],
-    } = req.body || {};
+    const ownerId = req.user.id;
+    const userName = req.user.name || '';
+    const { message = '', lockedLanguage = null, language = null, history = [] } = req.body || {};
 
     const cleanMessage = String(message || '').trim();
     if (!cleanMessage) {
       return res.status(400).json({ message: 'Message is required.' });
     }
 
-    const cleanMode = VALID_MODES.includes(mode) ? mode : 'auto';
-    const cleanLang = language === 'en' ? 'en' : 'mix';
+    const existingLock =
+      lockedLanguage === 'en' || lockedLanguage === 'mix'
+        ? lockedLanguage
+        : language === 'en' || language === 'mix'
+        ? language
+        : null;
+
+    const explicitSwitch = detectExplicitLanguageSwitch(cleanMessage);
+    let activeLang;
+    let languageChanged = false;
+
+    if (explicitSwitch) {
+      activeLang = explicitSwitch;
+      languageChanged = existingLock !== null && existingLock !== explicitSwitch;
+    } else if (existingLock) {
+      activeLang = existingLock;
+    } else {
+      activeLang = detectMessageLanguage(cleanMessage);
+    }
+
     const stats = await gatherLiveContext(ownerId, userName);
 
-    const geminiResult = await callGeminiIfConfigured(
+    if (explicitSwitch && isPureLanguageSwitchRequest(cleanMessage)) {
+      const switchReply = buildLanguageSwitchReply(activeLang, stats);
+      return res.json({
+        reply: switchReply.reply,
+        speech: switchReply.speech,
+        voiceTone: switchReply.tone,
+        language: activeLang,
+        lockedLanguage: activeLang,
+        languageChanged: true,
+        engine: process.env.GEMINI_API_KEY ? 'gemini' : 'local',
+        stats,
+      });
+    }
+
+    const geminiResult = await callGeminiCompanion(
       cleanMessage,
-      cleanMode,
-      cleanLang,
+      activeLang,
       stats,
       Array.isArray(history) ? history : []
     );
@@ -395,28 +521,109 @@ router.post('/chat', async (req, res, next) => {
     if (geminiResult) {
       return res.json({
         reply: geminiResult.reply,
-        detectedMode: geminiResult.resolvedMode,
-        language: cleanLang,
+        speech: geminiResult.speech,
+        voiceTone: geminiResult.tone,
+        language: activeLang,
+        lockedLanguage: activeLang,
+        languageChanged,
         engine: 'gemini',
+        model: geminiResult.model,
         stats,
       });
     }
 
-    const localResult = generateLocalSmartReply(
-      cleanMessage,
-      cleanMode,
-      cleanLang,
-      stats,
-      Array.isArray(history) ? history : []
-    );
-
+    const fallback = generateLocalFallbackReply(cleanMessage, activeLang, stats);
     return res.json({
-      reply: localResult.reply,
-      detectedMode: localResult.resolvedMode,
-      language: cleanLang,
-      engine: 'local-smart',
+      reply: fallback.reply,
+      speech: fallback.speech,
+      voiceTone: fallback.tone,
+      language: activeLang,
+      lockedLanguage: activeLang,
+      languageChanged,
+      engine: 'local',
       stats,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Real Gemini Studio TTS endpoint — turns text replies into expressive human voice audio/wav.
+ */
+router.post('/speak', async (req, res, next) => {
+  try {
+    const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(503).json({ message: 'GEMINI_API_KEY is not configured.' });
+    }
+
+    const { text = '', voiceName = 'Puck', tone = 'wisdom', language = 'mix' } = req.body || {};
+    const cleanText = String(text || '')
+      .replace(/\*\*/g, '')
+      .replace(/[`#_•]/g, '')
+      .trim()
+      .slice(0, 1200);
+
+    if (!cleanText) {
+      return res.status(400).json({ message: 'Text is required for speech.' });
+    }
+
+    const voice = normalizeGeminiVoice(voiceName);
+    const cue = getToneDeliveryCue(tone, language);
+
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `${cue}. Read ONLY the following message verbatim:\n\n${cleanText}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: voice,
+                },
+              },
+            },
+          },
+        }),
+      }
+    );
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      console.warn(`[Gemini TTS] HTTP ${resp.status}:`, errText.slice(0, 180));
+      return res.status(502).json({ message: 'Gemini TTS unavailable right now.' });
+    }
+
+    const data = await resp.json();
+    const inline = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+    if (!inline?.data) {
+      return res.status(502).json({ message: 'No audio returned by Gemini TTS.' });
+    }
+
+    const pcmBuf = Buffer.from(inline.data, 'base64');
+    const rateMatch = String(inline.mimeType || '').match(/rate=(\d+)/);
+    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+    const wavBuf = pcm16ToWavBuffer(pcmBuf, sampleRate, 1);
+
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Content-Length', String(wavBuf.length));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(wavBuf);
   } catch (err) {
     next(err);
   }

@@ -65,7 +65,7 @@ function computeGrade(score) {
 
 router.get('/', async (req, res, next) => {
   try {
-    const ownerId = req.user?.id || 'guest';
+    const ownerId = req.user.id;
     const [tasks, habits] = await Promise.all([
       getAllTasksRaw(ownerId),
       getAllHabitsRaw(ownerId),

@@ -1,6 +1,12 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const TOKEN_STORAGE_KEY = 'devtracker_auth_token';
 
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null;
+}
+
 export function getStoredToken() {
   try {
     return window.localStorage.getItem(TOKEN_STORAGE_KEY) || '';
@@ -45,6 +51,17 @@ async function request(path, options = {}) {
     } catch {
       // ignore parse error
     }
+
+    const isAuthAttempt =
+      path.startsWith('/auth/login') ||
+      path.startsWith('/auth/signup') ||
+      path.startsWith('/auth/deactivate') ||
+      path.startsWith('/auth/account');
+
+    if (res.status === 401 && !isAuthAttempt && unauthorizedHandler) {
+      unauthorizedHandler(message);
+    }
+
     const err = new Error(message);
     err.status = res.status;
     err.code = code;
@@ -80,15 +97,23 @@ export function updateUserProfile(payload) {
   });
 }
 
-export function deactivateUserAccount() {
-  return request('/auth/deactivate', {
+export function logoutAllUserSessions() {
+  return request('/auth/logout-all', {
     method: 'POST',
   });
 }
 
-export function deleteUserAccount() {
+export function deactivateUserAccount(password) {
+  return request('/auth/deactivate', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function deleteUserAccount(password) {
   return request('/auth/account', {
     method: 'DELETE',
+    body: JSON.stringify({ password }),
   });
 }
 
@@ -158,7 +183,11 @@ export function fetchAnalytics() {
   return request('/analytics');
 }
 
-// AI Coach Chat API
+// AI Companion Chat, Status & Gemini Studio TTS API
+export function fetchAiStatus() {
+  return request('/ai/status');
+}
+
 export function sendAiChat(payload) {
   return request('/ai/chat', {
     method: 'POST',
@@ -166,11 +195,83 @@ export function sendAiChat(payload) {
   });
 }
 
-// Random Quotes & Poetry API (curated bank + live public quote APIs)
+export async function fetchAiSpeechBlob(payload, signal) {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE}/ai/speak`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error('Gemini TTS unavailable');
+  }
+  return res.blob();
+}
+
+export function buildGeminiLiveWsUrl({ voice = 'Puck', lang = '' } = {}) {
+  const token = getStoredToken();
+  const params = new URLSearchParams();
+  if (token) params.set('token', token);
+  if (voice) params.set('voice', voice);
+  if (lang) params.set('lang', lang);
+
+  if (API_BASE.startsWith('http://') || API_BASE.startsWith('https://')) {
+    const wsBase = API_BASE.replace(/^http/i, 'ws').replace(/\/$/, '');
+    return `${wsBase}/ai/live?${params.toString()}`;
+  }
+
+  // In local Vite dev, connect directly to Express WS on port 5000 (avoids Vite HMR proxy interference)
+  if (import.meta.env.DEV) {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = window.location.hostname || 'localhost';
+    return `${proto}//${host}:5000/api/ai/live?${params.toString()}`;
+  }
+
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${API_BASE}/ai/live?${params.toString()}`;
+}
+
+// Random Quotes & Poetry API
 export function fetchRandomQuote(excludeIds = []) {
   const query =
     Array.isArray(excludeIds) && excludeIds.length > 0
       ? `?exclude=${encodeURIComponent(excludeIds.slice(-25).join(','))}`
       : '';
   return request(`/quotes/random${query}`);
+}
+
+// Background Web Push & Email Reminder API
+export function fetchReminderStatus() {
+  return request('/reminders/status');
+}
+
+export function subscribePushEndpoint(subscription) {
+  return request('/reminders/push-subscribe', {
+    method: 'POST',
+    body: JSON.stringify({ subscription }),
+  });
+}
+
+export function unsubscribePushEndpoint(endpoint = '') {
+  return request('/reminders/push-unsubscribe', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint }),
+  });
+}
+
+export function updateReminderPreferences(payload) {
+  return request('/reminders/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function sendTestReminder() {
+  return request('/reminders/test', {
+    method: 'POST',
+  });
 }

@@ -20,6 +20,7 @@ import {
   getStoredToken,
   logHabitSlip,
   setStoredToken,
+  setUnauthorizedHandler,
   toggleHabitCheckin,
   updateTask,
 } from './services/api.js';
@@ -36,6 +37,11 @@ import { AuthModal } from './components/AuthModal.jsx';
 import { AccountModal } from './components/AccountModal.jsx';
 import { Footer } from './components/Footer.jsx';
 import { playReminderChime } from './utils/chime.js';
+import {
+  enableBackgroundPush,
+  isBackgroundPushSupported,
+  syncBackgroundPushIfGranted,
+} from './utils/pushNotifications.js';
 import {
   evaluateDueReminder,
   formatLocalDateISO,
@@ -71,11 +77,38 @@ const SECTION_META = {
   },
 };
 
+const EMPTY_SUMMARY = {
+  totalTasks: 0,
+  activeTasks: 0,
+  completedTasks: 0,
+  failedTasks: 0,
+  activeReminders: 0,
+  totalMinutesSpent: 0,
+  totalMinutesTarget: 0,
+  consistencyScore: 0,
+};
+
+function getInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem('devtracker_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  } catch {
+    // ignore
+  }
+  return 'light';
+}
+
 export default function App() {
-  const [section, setSection] = useState('dashboard'); // 'dashboard' | 'tasks' | 'calendar' | 'adopt' | 'lose'
+  const [section, setSection] = useState('dashboard'); // 'dashboard' | 'tasks' | 'analytics' | 'adopt' | 'lose'
+  const [theme, setTheme] = useState(getInitialTheme);
 
   // Auth & Profile State
   const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -84,21 +117,11 @@ export default function App() {
 
   const [tasks, setTasks] = useState([]);
   const [habits, setHabits] = useState([]);
-  const [summary, setSummary] = useState({
-    totalTasks: 0,
-    activeTasks: 0,
-    completedTasks: 0,
-    failedTasks: 0,
-    activeReminders: 0,
-    totalMinutesSpent: 0,
-    totalMinutesTarget: 0,
-    consistencyScore: 0,
-  });
-  const [dbMode, setDbMode] = useState('mongodb');
-  const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState(EMPTY_SUMMARY);
+  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('all'); // 'all' | 'active' | 'completed' | 'failed' | 'reminders'
+  const [filter, setFilter] = useState('all'); // 'all' | 'daily' | 'active' | 'completed' | 'failed' | 'reminders'
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
@@ -115,27 +138,72 @@ export default function App() {
   const firedRemindersRef = useRef(new Set());
   const intervalLastFiredRef = useRef(new Map());
   const sessionStartRef = useRef(Date.now());
-  const [notifPermission, setNotifPermission] = useState(() =>
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
-  );
+
+  // Sync Dark / Light Mode with <html> and localStorage
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      window.localStorage.setItem('devtracker_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const resetWorkspaceState = useCallback(() => {
+    setTasks([]);
+    setHabits([]);
+    setSummary(EMPTY_SUMMARY);
+    setActiveTimer(null);
+    setDueAlert(null);
+    setHistoryTaskId(null);
+    setAccountModalOpen(false);
+    setError('');
+    setStatusNotice('');
+    setSection('dashboard');
+    firedRemindersRef.current.clear();
+    intervalLastFiredRef.current.clear();
+  }, []);
 
   const loadAll = useCallback(async () => {
+    if (!getStoredToken()) {
+      setLoading(false);
+      return;
+    }
     try {
+      setLoading(true);
       setError('');
       const [tasksRes, habitsRes] = await Promise.all([fetchTasks(), fetchHabits()]);
       setTasks(tasksRes.tasks || []);
       if (tasksRes.summary) setSummary(tasksRes.summary);
-      if (tasksRes.dbMode) setDbMode(tasksRes.dbMode);
       setHabits(habitsRes.habits || []);
       setCalendarRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(err.message || 'Could not reach DevTracker Express API on port 5000.');
+      if (err?.status !== 401) {
+        setError(err.message || 'Could not reach DevTracker server.');
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Restore saved auth session on startup, then load user's scoped data
+  // Automatically lock workspace if any API response returns 401 Unauthorized
+  useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      clearStoredToken();
+      setUser(null);
+      resetWorkspaceState();
+      setAuthNotice(msg || 'Your session expired. Please login to continue.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [resetWorkspaceState]);
+
+  // Restore saved auth session on startup; only load data if authenticated
   useEffect(() => {
     let mounted = true;
     async function bootstrap() {
@@ -143,19 +211,31 @@ export default function App() {
       if (token) {
         try {
           const res = await fetchCurrentUser();
-          if (mounted && res?.user) setUser(res.user);
+          if (mounted && res?.user) {
+            setUser(res.user);
+            setAuthChecked(true);
+            void syncBackgroundPushIfGranted();
+            await loadAll();
+            return;
+          }
         } catch {
           clearStoredToken();
-          if (mounted) setUser(null);
+          if (mounted) {
+            setUser(null);
+            resetWorkspaceState();
+          }
         }
       }
-      if (mounted) await loadAll();
+      if (mounted) {
+        setAuthChecked(true);
+        setLoading(false);
+      }
     }
     bootstrap();
     return () => {
       mounted = false;
     };
-  }, [loadAll]);
+  }, [loadAll, resetWorkspaceState]);
 
   // Live stopwatch ticker
   useEffect(() => {
@@ -170,6 +250,7 @@ export default function App() {
 
   // Live background watcher for clock-time & interval task reminders
   useEffect(() => {
+    if (!user) return undefined;
     const checkDueReminders = () => {
       const now = new Date();
       for (const task of tasks) {
@@ -203,7 +284,7 @@ export default function App() {
     checkDueReminders();
     const id = window.setInterval(checkDueReminders, 15000);
     return () => window.clearInterval(id);
-  }, [tasks]);
+  }, [tasks, user]);
 
   // Auth Handlers
   const handleOpenAuth = (mode = 'login') => {
@@ -213,11 +294,26 @@ export default function App() {
 
   const handleAuthSuccess = async ({ token, user: signedInUser }) => {
     setStoredToken(token);
+    resetWorkspaceState();
+    setAuthNotice('');
     setUser(signedInUser);
-    setActiveTimer(null);
-    setDueAlert(null);
     setStatusNotice(`Signed in as ${signedInUser.name} (${signedInUser.email}).`);
+    void syncBackgroundPushIfGranted();
     await loadAll();
+  };
+
+  const handleEnableBackgroundPushBanner = async () => {
+    try {
+      const res = await enableBackgroundPush();
+      setUser((prev) =>
+        prev ? { ...prev, pushSubscriptionsCount: res.pushSubscriptionsCount } : prev
+      );
+      setStatusNotice(
+        'Background push enabled! Task reminders will notify you even when the browser is closed.'
+      );
+    } catch (err) {
+      setError(err.message || 'Could not enable background push notifications.');
+    }
   };
 
   const handleProfileUpdated = ({ token, user: updatedUser }) => {
@@ -225,29 +321,18 @@ export default function App() {
     setUser(updatedUser);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     clearStoredToken();
     setUser(null);
-    setActiveTimer(null);
-    setDueAlert(null);
-    setStatusNotice('You have signed out. Switched to Guest Workspace.');
-    await loadAll();
+    resetWorkspaceState();
+    setAuthNotice('You have signed out. Please login to continue.');
   };
 
-  const handleAccountClosed = async (msg) => {
+  const handleAccountClosed = (msg) => {
     clearStoredToken();
     setUser(null);
-    setActiveTimer(null);
-    setDueAlert(null);
-    setStatusNotice(msg);
-    await loadAll();
-  };
-
-  const handleRequestNotifications = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    const perm = await Notification.requestPermission();
-    setNotifPermission(perm);
-    if (perm === 'granted') playReminderChime();
+    resetWorkspaceState();
+    setAuthNotice(msg || 'Please login to continue.');
   };
 
   const handleOpenTasksTab = (targetFilter = 'all') => {
@@ -620,29 +705,39 @@ export default function App() {
 
   const pageMeta = SECTION_META[section] || SECTION_META.dashboard;
 
+  const isLocked = !user;
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <Navbar
-        section={section}
-        onChangeSection={setSection}
-        counts={{
-          today: todayActiveCount,
-          tasks: tasks.length,
-          adopt: adoptCount,
-          lose: loseCount,
-        }}
-        dbMode={dbMode}
-        activeTimer={activeTimer}
-        activeTaskTitle={activeTaskTitle}
-        onStopTimer={handleStopTimer}
-        activeRemindersCount={activeRemindersCount}
-        notifPermission={notifPermission}
-        onRequestNotifications={handleRequestNotifications}
-        user={user}
-        onOpenAuth={handleOpenAuth}
-        onOpenAccount={() => setAccountModalOpen(true)}
-        onLogout={handleLogout}
-      />
+    <div className="relative min-h-screen bg-slate-50 text-slate-900">
+      {/* Entire Website — blurred & non-interactive whenever user is not logged in */}
+      <div
+        aria-hidden={isLocked}
+        inert={isLocked}
+        className={`min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-all duration-300 ${
+          isLocked
+            ? 'blur-md scale-[1.005] pointer-events-none select-none max-h-screen overflow-hidden'
+            : ''
+        }`}
+      >
+        <Navbar
+          section={section}
+          onChangeSection={setSection}
+          counts={{
+            today: todayActiveCount,
+            tasks: tasks.length,
+            adopt: adoptCount,
+            lose: loseCount,
+          }}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          activeTimer={activeTimer}
+          activeTaskTitle={activeTaskTitle}
+          onStopTimer={handleStopTimer}
+          user={user}
+          onOpenAuth={handleOpenAuth}
+          onOpenAccount={() => setAccountModalOpen(true)}
+          onLogout={handleLogout}
+        />
 
       <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 sm:py-10 space-y-6">
         {/* Contextual Section Header */}
@@ -686,6 +781,29 @@ export default function App() {
               aria-label="Dismiss notice"
             >
               <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
+
+        {/* Background Push Prompt (only shown when user has armed reminders & push isn't registered yet) */}
+        {user &&
+        activeRemindersCount > 0 &&
+        (user.pushSubscriptionsCount || 0) === 0 &&
+        isBackgroundPushSupported() ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-blue-600 shrink-0" />
+              <span>
+                Enable <strong>Background Push</strong> so your {activeRemindersCount} reminder(s)
+                alert you even when the browser is closed.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleEnableBackgroundPushBanner}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer shrink-0"
+            >
+              Enable Background Push
             </button>
           </div>
         ) : null}
@@ -765,6 +883,7 @@ export default function App() {
         {section === 'dashboard' ? (
           <DashboardView
             user={user}
+            isAuthenticated={Boolean(user)}
             tasks={tasks}
             loading={loading}
             activeTimer={activeTimer}
@@ -848,7 +967,7 @@ export default function App() {
 
             {loading ? (
               <div className="rounded-2xl card-clean p-12 text-center text-sm text-slate-500">
-                Loading tasks from Express API...
+                Loading your tasks...
               </div>
             ) : filter === 'daily' ? (
               <DailyRoutineSection
@@ -917,14 +1036,30 @@ export default function App() {
       </main>
 
       <Footer />
+      </div>
 
-      {/* Login / Sign Up Modal */}
-      <AuthModal
-        isOpen={authModalOpen}
-        initialMode={authModalMode}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthSuccess={handleAuthSuccess}
-      />
+      {/* Full-Page Auth Gate when logged out ("Please Login to Continue") */}
+      {authChecked && isLocked ? (
+        <AuthModal
+          isOpen
+          required
+          initialMode="login"
+          notice={authNotice}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      ) : null}
+
+      {/* Switch Account Modal when already signed in */}
+      {!isLocked ? (
+        <AuthModal
+          isOpen={authModalOpen}
+          initialMode={authModalMode}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      ) : null}
 
       {/* Full History Modal Since Task Creation (for Daily Tasks) */}
       <DailyTaskHistoryModal
