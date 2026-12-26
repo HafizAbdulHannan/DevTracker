@@ -118,7 +118,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
         </div>
 
         <span
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium max-w-full truncate ${
             value.enabled
               ? 'bg-blue-50 text-blue-700 border border-blue-200'
               : 'bg-white text-slate-500 border border-slate-200'
@@ -129,7 +129,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
       </div>
 
       {/* Schedule Type Pills */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5">
         {PRESET_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -137,7 +137,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
               key={tab.id}
               type="button"
               onClick={() => selectMode(tab.id)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
                 isActive
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-700'
@@ -155,10 +155,12 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
           {/* FULL CUSTOM REMINDER BUILDER */}
           {value.type === 'custom' ? (
             <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-blue-600" />
-                  <span>Custom Rule:</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <label className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-700 w-full min-w-0">
+                  <span className="inline-flex items-center gap-1.5 shrink-0">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-blue-600" />
+                    <span>Custom Rule:</span>
+                  </span>
                   <select
                     value={customMode}
                     onChange={(e) => {
@@ -173,7 +175,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
                       });
                     }}
                     aria-label="Custom reminder rule"
-                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                    className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
                   >
                     {CUSTOM_SCHEDULE_MODES.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -209,7 +211,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
                   <p className="text-[11px] text-slate-500">
                     Toggle days ON/OFF and set a custom time for each day:
                   </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                  <div className="grid grid-cols-2 min-[460px]:grid-cols-4 lg:grid-cols-7 gap-1.5">
                     {WEEKDAYS.map((day) => {
                       const active = (value.daysOfWeek || []).includes(day.id);
                       const dayTime = value.dayTimes?.[String(day.id)] || value.time || '09:00';
@@ -509,7 +511,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
                       className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-code text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
                     />
                   </label>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {WEEKDAYS.map((day) => {
                       const picked = (value.daysOfWeek || []).includes(day.id);
                       return (
@@ -569,7 +571,7 @@ export function ReminderControls({ value, onChange, scheduledDate = '', compact 
               )}
 
               {value.type === 'weekly' ? (
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {WEEKDAYS.map((day) => {
                     const picked = (value.daysOfWeek || []).includes(day.id);
                     return (

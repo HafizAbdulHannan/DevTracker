@@ -366,21 +366,21 @@ export function ScheduleWorkspace({
               key={item.id}
               type="button"
               onClick={() => setScope(item.id)}
-              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold cursor-pointer transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3 py-2 sm:py-2.5 text-[11px] sm:text-xs font-semibold cursor-pointer transition-all ${
                 active
                   ? 'border-blue-600 bg-blue-600 text-white shadow-sm shadow-blue-600/20'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600'
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
+              <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
       </div>
 
       {/* 2. Full Schedule Task Builder (with Task Types, Custom Category, Custom Reminders + Color Picker) */}
-      <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-5 space-y-4">
+      <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
             <span>Type:</span>
@@ -419,28 +419,28 @@ export function ScheduleWorkspace({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={`Add task to ${SCHEDULE_SCOPES.find((s) => s.id === scope)?.label} (e.g. Deep Work Sprint, Gym, Monthly Review)...`}
-            className="flex-1 rounded-xl input-clean px-4 py-2.5 text-sm placeholder:text-slate-400"
+            className="flex-1 min-w-0 rounded-xl input-clean px-3.5 sm:px-4 py-2.5 text-sm placeholder:text-slate-400"
           />
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
             {!isDailyType ? (
               <button
                 type="button"
                 onClick={() => setShowReminderBuilder((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold cursor-pointer transition-colors ${
+                className={`flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold cursor-pointer transition-colors min-w-0 ${
                   reminder.enabled || showReminderBuilder
                     ? 'border-blue-200 bg-blue-50 text-blue-700'
                     : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300'
                 }`}
               >
-                <Bell className="h-3.5 w-3.5" />
+                <Bell className="h-3.5 w-3.5 shrink-0" />
                 <span className="max-w-[140px] truncate">
                   {reminder.enabled ? formatReminderLabel(reminder, selectedDateISO) : 'Reminder'}
                 </span>
                 {showReminderBuilder ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
                 )}
               </button>
             ) : null}
@@ -448,7 +448,7 @@ export function ScheduleWorkspace({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer transition-colors disabled:opacity-60 shadow-xs shadow-blue-600/20"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 sm:px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer transition-colors disabled:opacity-60 shadow-xs shadow-blue-600/20 whitespace-nowrap"
             >
               {submitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -464,12 +464,12 @@ export function ScheduleWorkspace({
         </div>
 
         {/* Category + Custom Category + Priority + Timer Goal */}
-        <div className="grid grid-cols-2 sm:grid-cols-12 gap-3">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-12 gap-2.5 sm:gap-3">
           <select
             value={categorySelect}
             onChange={(e) => setCategorySelect(e.target.value)}
             aria-label="Category"
-            className={`${isTimed ? 'sm:col-span-4' : 'sm:col-span-6'} rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-800`}
+            className={`${isTimed ? 'sm:col-span-4' : 'sm:col-span-6'} min-w-0 w-full rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-800`}
           >
             {savedCategories.map((c) => (
               <option key={c} value={c}>
@@ -479,13 +479,13 @@ export function ScheduleWorkspace({
             <option value="__custom__">+ Custom Category...</option>
           </select>
 
-          <div className={`${isTimed ? 'sm:col-span-4' : 'sm:col-span-6'} relative`}>
+          <div className={`${isTimed ? 'sm:col-span-4' : 'sm:col-span-6'} relative min-w-0`}>
             <Flag className="pointer-events-none h-3.5 w-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value)}
               aria-label="Priority"
-              className="w-full rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-800"
+              className="w-full min-w-0 rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-800"
             >
               <option value="high">High</option>
               <option value="medium">Medium</option>
@@ -494,7 +494,7 @@ export function ScheduleWorkspace({
           </div>
 
           {isTimed ? (
-            <div className="col-span-2 sm:col-span-4 relative">
+            <div className="min-[420px]:col-span-2 sm:col-span-4 relative min-w-0">
               <input
                 type="number"
                 min={1}
@@ -827,7 +827,7 @@ export function ScheduleWorkspace({
                       setEndTime(addHoursHHMM(hh, 1));
                     }}
                     title={`Schedule at ${formatHour12(hour)}`}
-                    className="col-span-3 sm:col-span-2 px-3 py-2 text-right font-mono-code text-[11px] font-semibold text-slate-500 border-r border-slate-100 cursor-pointer hover:text-blue-600"
+                    className="col-span-4 sm:col-span-2 px-2 sm:px-3 py-2 text-right font-mono-code text-[10px] sm:text-[11px] font-semibold text-slate-500 border-r border-slate-100 cursor-pointer hover:text-blue-600 whitespace-nowrap"
                   >
                     {formatHour12(hour)}
                   </button>
@@ -839,7 +839,7 @@ export function ScheduleWorkspace({
                         setEndTime(addHoursHHMM(hh, 1));
                       }
                     }}
-                    className="col-span-9 sm:col-span-10 p-1.5 flex flex-wrap gap-1.5 items-stretch cursor-pointer"
+                    className="col-span-8 sm:col-span-10 p-1.5 flex flex-wrap gap-1.5 items-stretch cursor-pointer min-w-0"
                   >
                     {items.length > 0 ? (
                       items.map((item) => {
@@ -849,7 +849,7 @@ export function ScheduleWorkspace({
                         return (
                           <div
                             key={item._id}
-                            className="flex-1 min-w-[180px] rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-xs transition-opacity"
+                            className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px] rounded-xl px-2.5 sm:px-3 py-2 flex items-center justify-between gap-2 shadow-xs transition-opacity"
                             style={{
                               backgroundColor: bg,
                               color: fg,
@@ -915,7 +915,7 @@ export function ScheduleWorkspace({
             <table className="w-full min-w-[740px] border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
-                  <th className="w-20 px-2 py-2.5 text-right text-[10px] font-bold uppercase text-slate-500 border-r border-slate-200">
+                  <th className="sticky left-0 z-10 bg-slate-50 w-20 px-2 py-2.5 text-right text-[10px] font-bold uppercase text-slate-500 border-r border-slate-200">
                     Time
                   </th>
                   {weekDaysInfo.map((d) => {
@@ -945,7 +945,7 @@ export function ScheduleWorkspace({
                   const hh = `${pad2(hour)}:00`;
                   return (
                     <tr key={hour} className="h-12">
-                      <td className="px-2 py-1 text-right font-mono-code text-[10px] font-semibold text-slate-500 border-r border-slate-200 whitespace-nowrap">
+                      <td className="sticky left-0 z-10 bg-white px-2 py-1 text-right font-mono-code text-[10px] font-semibold text-slate-500 border-r border-slate-200 whitespace-nowrap">
                         {formatHour12(hour)}
                       </td>
                       {weekDaysInfo.map((d) => {
@@ -1007,7 +1007,8 @@ export function ScheduleWorkspace({
 
         {/* === VIEW C: MONTHLY SCHEDULE (Full Month Calendar Grid Filled with Colors) === */}
         {scope === 'monthly' ? (
-          <div className="p-4 space-y-4">
+          <div className="p-3 sm:p-4 overflow-x-auto">
+            <div className="min-w-[580px] space-y-3">
             <div className="grid grid-cols-7 gap-1.5 text-center">
               {WEEKDAYS.map((d) => (
                 <div key={d.id} className="text-[11px] font-bold text-slate-500 py-1">
@@ -1086,12 +1087,13 @@ export function ScheduleWorkspace({
                 );
               })}
             </div>
+            </div>
           </div>
         ) : null}
 
         {/* === VIEW D: YEARLY SCHEDULE (Full 12-Month Color-Filled Year Calendar) === */}
         {scope === 'yearly' ? (
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4">
             {MONTHS_FULL.map((monthName, monthIdx) => {
               const cells = buildMonthGridCells(viewYear, monthIdx);
               return (

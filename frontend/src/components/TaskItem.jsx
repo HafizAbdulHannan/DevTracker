@@ -212,10 +212,10 @@ export function TaskItem({
             ) : null}
           </div>
 
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 space-y-1 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p
-                className={`font-semibold leading-snug ${
+                className={`font-semibold leading-snug break-words ${
                   compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
                 } ${
                   isCompleted

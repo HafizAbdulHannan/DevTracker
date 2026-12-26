@@ -114,7 +114,7 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-5 space-y-3.5">
+    <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-4 sm:p-5 space-y-3.5">
       {/* Task Mode Dropdown Menu: Timer Task | Daily Routine Task | Reminder Task | Task */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
@@ -143,28 +143,28 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={meta.placeholder}
-          className="flex-1 rounded-xl input-clean px-4 py-2.5 text-sm placeholder:text-slate-400"
+          className="flex-1 min-w-0 rounded-xl input-clean px-3.5 sm:px-4 py-2.5 text-sm placeholder:text-slate-400"
         />
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           {!isDaily ? (
             <button
               type="button"
               onClick={() => setShowSchedule((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold cursor-pointer transition-colors ${
+              className={`flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 rounded-xl border px-3 sm:px-3.5 py-2.5 text-xs font-semibold cursor-pointer transition-colors min-w-0 ${
                 reminder.enabled || showSchedule
                   ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
                   : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
               }`}
             >
-              <Bell className="h-3.5 w-3.5" />
-              <span className="max-w-[170px] truncate">
+              <Bell className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-[160px] truncate">
                 {reminder.enabled ? formatReminderLabel(reminder, scheduledDate) : 'Reminder'}
               </span>
               {showSchedule ? (
-                <ChevronUp className="h-3.5 w-3.5" />
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
               )}
             </button>
           ) : null}
@@ -172,7 +172,7 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-xs shadow-blue-600/20"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 sm:px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-xs shadow-blue-600/20 whitespace-nowrap"
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -185,14 +185,14 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
       </div>
 
       {/* Row 2: Clean Metadata Controls (No repeat "Category:" / "Priority" prefixes) */}
-      <div className="grid grid-cols-2 sm:grid-cols-12 gap-3">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-12 gap-2.5 sm:gap-3">
         <select
           value={categorySelect}
           onChange={(e) => setCategorySelect(e.target.value)}
           aria-label="Category"
           className={`${
             isDaily ? 'sm:col-span-6' : isTimed ? 'sm:col-span-3' : 'sm:col-span-4'
-          } rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-800`}
+          } min-w-0 w-full rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-800`}
         >
           {savedCategories.map((c) => (
             <option key={c} value={c}>
@@ -205,14 +205,14 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
         <div
           className={`${
             isDaily ? 'sm:col-span-6' : isTimed ? 'sm:col-span-3' : 'sm:col-span-4'
-          } relative`}
+          } relative min-w-0`}
         >
           <Flag className="pointer-events-none h-3.5 w-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <select
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
             aria-label="Priority"
-            className="w-full rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-800"
+            className="w-full min-w-0 rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-800"
           >
             <option value="high">High</option>
             <option value="medium">Medium</option>
@@ -221,7 +221,7 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
         </div>
 
         {isTimed ? (
-          <div className="sm:col-span-3 relative">
+          <div className="sm:col-span-3 relative min-w-0">
             <input
               type="number"
               min={1}
@@ -229,7 +229,7 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
               value={targetMinutes}
               onChange={(e) => setTargetMinutes(e.target.value)}
               aria-label="Target minutes"
-              className="w-full rounded-xl input-clean pl-3 pr-14 py-2 text-xs font-mono-code text-slate-800"
+              className="w-full min-w-0 rounded-xl input-clean pl-3 pr-14 py-2 text-xs font-mono-code text-slate-800"
             />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
               min goal
@@ -238,14 +238,14 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
         ) : null}
 
         {!isDaily ? (
-          <div className={`${isTimed ? 'sm:col-span-3' : 'sm:col-span-4'} relative`}>
+          <div className={`${isTimed ? 'sm:col-span-3' : 'sm:col-span-4'} relative min-w-0`}>
             <Calendar className="pointer-events-none h-3.5 w-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="date"
               value={scheduledDate}
               onChange={(e) => setScheduledDate(e.target.value)}
               aria-label="Scheduled date"
-              className="w-full rounded-xl input-clean pl-8 pr-2.5 py-2 text-xs font-mono-code text-slate-700"
+              className="w-full min-w-0 rounded-xl input-clean pl-8 pr-2.5 py-2 text-xs font-mono-code text-slate-700"
             />
           </div>
         ) : null}

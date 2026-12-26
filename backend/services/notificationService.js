@@ -191,6 +191,71 @@ export async function sendReminderEmail({
   }
 }
 
+export async function sendPasswordResetEmail({ to, userName = '', otp, expiresMinutes = 10 }) {
+  if (!to || !otp) {
+    return { sent: false, reason: 'Email address and reset code are required.' };
+  }
+  if (!isEmailConfigured()) {
+    return {
+      sent: false,
+      reason: 'SMTP email is not configured on this server.',
+    };
+  }
+
+  const transporter = getTransporter();
+  const from =
+    String(process.env.SMTP_FROM || '').trim() ||
+    `DevTracker Security <${String(process.env.SMTP_USER).trim()}>`;
+  const firstName = String(userName || '').trim().split(/\s+/)[0] || 'there';
+
+  const textBody = [
+    `Hi ${firstName},`,
+    '',
+    `Your DevTracker password reset verification code is: ${otp}`,
+    `This code expires in ${expiresMinutes} minutes.`,
+    '',
+    'If you did not request a password reset, you can safely ignore this email.',
+    '',
+    '— DevTracker Security',
+  ].join('\n');
+
+  const htmlBody = `
+  <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f4f7fb; padding:28px 16px; color:#0b1528;">
+    <div style="max-width:480px; margin:0 auto; background:#ffffff; border:1px solid #dce5f2; border-radius:16px; overflow:hidden;">
+      <div style="background:linear-gradient(135deg,#2563eb,#3730a3); padding:20px 24px; color:#ffffff;">
+        <div style="font-size:18px; font-weight:700; letter-spacing:-0.02em;">DevTracker Security</div>
+        <div style="font-size:12px; opacity:0.9; margin-top:2px;">Password Reset Verification Code</div>
+      </div>
+      <div style="padding:24px;">
+        <p style="margin:0 0 12px; font-size:14px; color:#2c3e5a;">Hi <strong>${escapeHtml(firstName)}</strong>,</p>
+        <p style="margin:0 0 18px; font-size:14px; line-height:1.55; color:#0b1528;">
+          Use the 6-digit verification code below to reset your DevTracker password. This code expires in <strong>${Number(expiresMinutes)} minutes</strong>.
+        </p>
+        <div style="background:#ecf5ff; border:1px solid #c3dcfa; border-radius:12px; padding:18px; text-align:center; margin-bottom:18px;">
+          <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:30px; font-weight:700; letter-spacing:0.28em; color:#1d4ed8;">${escapeHtml(otp)}</span>
+        </div>
+        <p style="margin:0; font-size:12px; color:#5e718f;">
+          If you did not request this reset, ignore this email — your password will remain unchanged.
+        </p>
+      </div>
+    </div>
+  </div>`;
+
+  try {
+    const info = await transporter.sendMail({
+      from,
+      to,
+      subject: `DevTracker Password Reset Code: ${otp}`,
+      text: textBody,
+      html: htmlBody,
+    });
+    return { sent: true, messageId: info.messageId, to };
+  } catch (err) {
+    console.error('[Password Reset Email Error]', err.message);
+    return { sent: false, reason: err.message || 'SMTP send failed.', to };
+  }
+}
+
 export async function sendWebPushNotifications(subscriptions = [], payload = {}) {
   loadOrCreateVapidKeys();
   const list = Array.isArray(subscriptions) ? subscriptions : [];

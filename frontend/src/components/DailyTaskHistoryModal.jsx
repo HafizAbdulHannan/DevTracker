@@ -127,7 +127,7 @@ export function DailyTaskHistoryModal({ task, onClose, onSetDateStatus }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -135,9 +135,9 @@ export function DailyTaskHistoryModal({ task, onClose, onSetDateStatus }) {
       aria-modal="true"
       aria-labelledby="daily-history-title"
     >
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-6 py-5 border-b border-slate-100 shrink-0">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shrink-0 shadow-xs">
               <History className="h-5 w-5" />
@@ -176,7 +176,7 @@ export function DailyTaskHistoryModal({ task, onClose, onSetDateStatus }) {
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
           {/* Lifetime KPI Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3">

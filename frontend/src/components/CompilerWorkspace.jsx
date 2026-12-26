@@ -1,23 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   Check,
   ChevronDown,
   Code2,
   Copy,
   Download,
+  FolderOpen,
   Loader2,
   Monitor,
   Play,
   RotateCcw,
+  Save,
   Search,
   Smartphone,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
+  createSnippet,
+  deleteSnippet,
   fetchCompilerLanguages,
+  fetchSnippets,
   runCompilerCode,
   transformCompilerCode,
+  updateSnippet,
 } from '../services/api.js';
 import { COMPILER_LANGUAGES, LANGUAGE_MAP } from '../data/compilerTemplates.js';
 
@@ -421,8 +429,10 @@ if (typeof window.__DEVTRACKER_NG_ROOT__ === 'function') {
 </html>`;
 }
 
-export function CompilerWorkspace() {
-  const [langId, setLangId] = useState('web');
+export function CompilerWorkspace({ initialLanguage = '' }) {
+  const [langId, setLangId] = useState(() =>
+    initialLanguage && LANGUAGE_MAP[initialLanguage] ? initialLanguage : 'web'
+  );
   const [webTab, setWebTab] = useState('html');
   const [drafts, setDrafts] = useState(() => loadSavedDrafts());
   const [engineMap, setEngineMap] = useState({});
@@ -431,6 +441,23 @@ export function CompilerWorkspace() {
   const [previewWidth, setPreviewWidth] = useState('desktop');
   const [showStdin, setShowStdin] = useState(false);
   const [stdin, setStdin] = useState('');
+
+  // Cloud Saved Snippets (MongoDB Atlas)
+  const [snippets, setSnippets] = useState([]);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [snippetsLoading, setSnippetsLoading] = useState(false);
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [snippetTitle, setSnippetTitle] = useState('');
+  const [activeSnippetId, setActiveSnippetId] = useState(null);
+  const [savingSnippet, setSavingSnippet] = useState(false);
+  const [snippetNotice, setSnippetNotice] = useState('');
+  const snippetsMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (initialLanguage && LANGUAGE_MAP[initialLanguage]) {
+      setLangId(initialLanguage);
+    }
+  }, [initialLanguage]);
 
   // Clean "+ More" searchable dropdown for the 19 extra languages
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -477,10 +504,41 @@ export function CompilerWorkspace() {
         setEngineMap(map);
       })
       .catch(() => {});
+
+    setSnippetsLoading(true);
+    fetchSnippets()
+      .then((res) => {
+        if (active && Array.isArray(res?.snippets)) {
+          setSnippets(res.snippets);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSnippetsLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!snippetsOpen) return undefined;
+    const onOut = (e) => {
+      if (snippetsMenuRef.current && !snippetsMenuRef.current.contains(e.target)) {
+        setSnippetsOpen(false);
+      }
+    };
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setSnippetsOpen(false);
+    };
+    document.addEventListener('mousedown', onOut);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onOut);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [snippetsOpen]);
 
   useEffect(() => {
     if (!moreMenuOpen) return undefined;
@@ -745,6 +803,90 @@ export function CompilerWorkspace() {
     }
   };
 
+  const handleSaveSnippet = async (e) => {
+    e.preventDefault();
+    const cleanTitle = snippetTitle.trim();
+    if (!cleanTitle || savingSnippet) return;
+    setSavingSnippet(true);
+    setSnippetNotice('');
+    try {
+      const payload = {
+        title: cleanTitle,
+        language: langId,
+        code: isWeb ? '' : currentCode,
+        webFiles: isWeb ? currentWebFiles : { html: '', css: '', js: '' },
+        stdin,
+      };
+      const existing = activeSnippetId
+        ? snippets.find((s) => s._id === activeSnippetId && s.language === langId)
+        : null;
+      if (existing) {
+        const res = await updateSnippet(existing._id, payload);
+        if (res?.snippet) {
+          setSnippets((prev) => [
+            res.snippet,
+            ...prev.filter((s) => s._id !== res.snippet._id),
+          ]);
+          setSnippetNotice(`Updated "${res.snippet.title}"`);
+        }
+      } else {
+        const res = await createSnippet(payload);
+        if (res?.snippet) {
+          setSnippets((prev) => [res.snippet, ...prev]);
+          setActiveSnippetId(res.snippet._id);
+          setSnippetNotice(`Saved "${res.snippet.title}"`);
+        }
+      }
+      setSaveDialogOpen(false);
+      window.setTimeout(() => setSnippetNotice(''), 2500);
+    } catch (err) {
+      setRunError(err.message || 'Could not save snippet.');
+    } finally {
+      setSavingSnippet(false);
+    }
+  };
+
+  const handleLoadSnippet = (snp) => {
+    if (!snp) return;
+    const targetLang = LANGUAGE_MAP[snp.language] ? snp.language : 'javascript';
+    setLangId(targetLang);
+    setActiveSnippetId(snp._id);
+    setSnippetTitle(snp.title || '');
+    setStdin(snp.stdin || '');
+    setDrafts((prev) => {
+      const next =
+        targetLang === 'web'
+          ? {
+              ...prev,
+              web: {
+                html: snp.webFiles?.html || '',
+                css: snp.webFiles?.css || '',
+                js: snp.webFiles?.js || '',
+              },
+            }
+          : { ...prev, [targetLang]: snp.code || '' };
+      saveDrafts(next);
+      return next;
+    });
+    setSnippetsOpen(false);
+    setSnippetNotice(`Loaded "${snp.title}"`);
+    window.setTimeout(() => setSnippetNotice(''), 2200);
+  };
+
+  const handleDeleteSnippet = async (id, e) => {
+    e.stopPropagation();
+    try {
+      await deleteSnippet(id);
+      setSnippets((prev) => prev.filter((s) => s._id !== id));
+      if (activeSnippetId === id) {
+        setActiveSnippetId(null);
+        setSnippetTitle('');
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const activeEngineLabel = engineMap[langId] || langMeta.defaultEngine;
   const webGroup = useMemo(() => COMPILER_LANGUAGES.filter((l) => l.group === 'Web & UI'), []);
   const primaryGroup = useMemo(() => COMPILER_LANGUAGES.filter((l) => l.group === 'Languages'), []);
@@ -759,11 +901,13 @@ export function CompilerWorkspace() {
   const activeMoreLang = moreGroup.find((l) => l.id === langId) || null;
 
   return (
-    <div className="space-y-6 dt-reveal">
-      {/* Compact, Clean Language Selector Ribbon — Zero filler pills */}
-      <div className="rounded-2xl card-clean p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-500 mr-1.5">Web &amp; UI</span>
+    <div className="space-y-5 sm:space-y-6 dt-reveal">
+      {/* Compact, Clean Language Selector Ribbon — Horizontally scrollable on mobile, wrapping neatly on sm+ */}
+      <div className="rounded-2xl card-clean p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+          <span className="text-[11px] font-semibold text-slate-500 mr-1.5 shrink-0 whitespace-nowrap">
+            Web &amp; UI
+          </span>
           {webGroup.map((lang) => {
             const active = langId === lang.id;
             return (
@@ -771,7 +915,7 @@ export function CompilerWorkspace() {
                 key={lang.id}
                 type="button"
                 onClick={() => setLangId(lang.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
+                className={`shrink-0 whitespace-nowrap rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
                   active
                     ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/20'
                     : 'border border-slate-200 bg-slate-50/80 text-slate-700 hover:border-blue-300 hover:text-blue-600'
@@ -783,42 +927,46 @@ export function CompilerWorkspace() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100">
-          <span className="text-[11px] font-semibold text-slate-500 mr-1.5">Languages</span>
-          {primaryGroup.map((lang) => {
-            const active = langId === lang.id;
-            return (
-              <button
-                key={lang.id}
-                type="button"
-                onClick={() => setLangId(lang.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
-                  active
-                    ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/20'
-                    : 'border border-slate-200 bg-slate-50/80 text-slate-700 hover:border-blue-300 hover:text-blue-600'
-                }`}
-              >
-                {lang.label}
-              </button>
-            );
-          })}
-
-          {/* Active pill if a "+ More" language is selected */}
-          {activeMoreLang ? (
-            <span className="rounded-xl bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs shadow-blue-600/20">
-              {activeMoreLang.label}
+        <div className="flex items-center gap-2 pt-2.5 border-t border-slate-100">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap flex-1 min-w-0">
+            <span className="text-[11px] font-semibold text-slate-500 mr-1.5 shrink-0 whitespace-nowrap">
+              Languages
             </span>
-          ) : null}
+            {primaryGroup.map((lang) => {
+              const active = langId === lang.id;
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => setLangId(lang.id)}
+                  className={`shrink-0 whitespace-nowrap rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/20'
+                      : 'border border-slate-200 bg-slate-50/80 text-slate-700 hover:border-blue-300 hover:text-blue-600'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              );
+            })}
 
-          {/* Searchable "+ More" Languages Popover */}
-          <div className="relative" ref={moreMenuRef}>
+            {/* Active pill if a "+ More" language is selected */}
+            {activeMoreLang ? (
+              <span className="shrink-0 whitespace-nowrap rounded-xl bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs shadow-blue-600/20">
+                {activeMoreLang.label}
+              </span>
+            ) : null}
+          </div>
+
+          {/* Searchable "+ More" Languages Popover (kept outside overflow-x-auto so dropdown never clips!) */}
+          <div className="relative shrink-0" ref={moreMenuRef}>
             <button
               type="button"
               onClick={() => {
                 setMoreMenuOpen((v) => !v);
                 setMoreSearch('');
               }}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                 moreMenuOpen
                   ? 'border-blue-400 bg-blue-50 text-blue-700'
                   : 'border-dashed border-slate-300 bg-white text-slate-600 hover:border-blue-400 hover:text-blue-600'
@@ -831,7 +979,7 @@ export function CompilerWorkspace() {
             </button>
 
             {moreMenuOpen ? (
-              <div className="absolute left-0 sm:left-auto sm:right-0 top-10 z-40 w-72 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl space-y-2">
+              <div className="absolute right-0 top-10 z-40 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl space-y-2">
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -879,11 +1027,11 @@ export function CompilerWorkspace() {
         </div>
       </div>
 
-      {/* Main Split-Pane Lightweight IDE — Bigger Primary Canvas */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      {/* Main Split-Pane Lightweight IDE — Adapts to both screen height & width */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         {/* LEFT PANE: Lightweight Code Editor */}
-        <div className="lg:col-span-6 rounded-2xl card-clean overflow-hidden flex flex-col min-h-[560px]">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-6 rounded-2xl card-clean overflow-hidden flex flex-col min-h-[360px] lg:h-[clamp(440px,64dvh,740px)] min-w-0">
+          <div className="px-3 sm:px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               {isWeb ? (
                 <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
@@ -970,6 +1118,109 @@ export function CompilerWorkspace() {
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
 
+              {/* Save Snippet to MongoDB */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSaveDialogOpen((v) => !v);
+                  if (!snippetTitle) {
+                    setSnippetTitle(`${langMeta.label} Sample`);
+                  }
+                }}
+                title="Save snippet to your cloud account"
+                className={`rounded-lg border p-1.5 cursor-pointer transition-colors ${
+                  saveDialogOpen
+                    ? 'border-blue-300 bg-blue-50 text-blue-600'
+                    : 'border-slate-200 bg-white text-slate-500 hover:border-blue-300 hover:text-blue-600'
+                }`}
+              >
+                <Save className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Cloud Saved Snippets Drawer Popover */}
+              <div className="relative" ref={snippetsMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setSnippetsOpen((v) => !v)}
+                  title="Open saved cloud snippets"
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                    snippetsOpen
+                      ? 'border-blue-300 bg-blue-50 text-blue-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
+                  }`}
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  {snippets.length > 0 ? (
+                    <span className="font-mono-code text-[10px]">{snippets.length}</span>
+                  ) : null}
+                </button>
+
+                {snippetsOpen ? (
+                  <div className="absolute right-0 top-9 z-40 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl space-y-2 dt-reveal">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Bookmark className="h-3.5 w-3.5 text-blue-600" />
+                        Saved Snippets
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSnippetsOpen(false)}
+                        className="rounded p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {snippetsLoading ? (
+                      <div className="space-y-1.5 p-1">
+                        <div className="h-8 rounded-lg dt-skeleton" />
+                        <div className="h-8 rounded-lg dt-skeleton" />
+                      </div>
+                    ) : snippets.length === 0 ? (
+                      <p className="py-5 text-center text-xs text-slate-500">
+                        No saved snippets yet. Click Save to sync code to your account.
+                      </p>
+                    ) : (
+                      <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
+                        {snippets.map((snp) => (
+                          <div
+                            key={snp._id}
+                            onClick={() => handleLoadSnippet(snp)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleLoadSnippet(snp);
+                            }}
+                            className={`rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              activeSnippetId === snp._id
+                                ? 'border-blue-300 bg-blue-50/70'
+                                : 'border-slate-100 hover:border-blue-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 truncate">
+                                {snp.title}
+                              </p>
+                              <p className="text-[10px] text-slate-500">
+                                {LANGUAGE_MAP[snp.language]?.label || snp.language}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => void handleDeleteSnippet(snp._id, e)}
+                              title="Delete snippet"
+                              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
               <button
                 type="button"
                 disabled={running}
@@ -987,7 +1238,49 @@ export function CompilerWorkspace() {
             </div>
           </div>
 
-          <div className="relative flex-1 flex bg-[#0f172a] text-slate-100 overflow-hidden min-h-[440px]">
+          {/* Inline Cloud Save Bar */}
+          {saveDialogOpen ? (
+            <form
+              onSubmit={handleSaveSnippet}
+              className="px-3.5 py-2.5 border-b border-slate-200 bg-blue-50/50 flex flex-wrap items-center gap-2 dt-reveal"
+            >
+              <input
+                type="text"
+                required
+                maxLength={100}
+                autoFocus
+                value={snippetTitle}
+                onChange={(e) => setSnippetTitle(e.target.value)}
+                placeholder="Snippet title (e.g. Angular Signals Demo, Binary Search)"
+                className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px] rounded-lg input-clean px-3 py-1.5 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={savingSnippet}
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+              >
+                {savingSnippet ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{activeSnippetId ? 'Update' : 'Save'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveDialogOpen(false)}
+                className="rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : snippetNotice ? (
+            <div className="px-3.5 py-1.5 border-b border-slate-200 bg-emerald-50 text-xs font-medium text-emerald-700 dt-reveal">
+              {snippetNotice}
+            </div>
+          ) : null}
+
+          <div className="relative flex-1 flex bg-[#0f172a] text-slate-100 overflow-hidden min-h-[260px]">
             <div
               ref={gutterRef}
               aria-hidden="true"
@@ -1080,7 +1373,7 @@ export function CompilerWorkspace() {
         </div>
 
         {/* RIGHT PANE: Live Preview (Web/React/Angular/Vue/Tailwind/MD) OR Fast Terminal Output */}
-        <div className="lg:col-span-6 rounded-2xl card-clean overflow-hidden flex flex-col min-h-[560px]">
+        <div className="lg:col-span-6 rounded-2xl card-clean overflow-hidden flex flex-col min-h-[360px] lg:h-[clamp(440px,64dvh,740px)] min-w-0">
           {isBrowserPreview ? (
             <>
               <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
@@ -1121,7 +1414,7 @@ export function CompilerWorkspace() {
                 </div>
               </div>
 
-              <div className="flex-1 bg-slate-100/80 flex justify-center overflow-auto min-h-[300px]">
+              <div className="flex-1 bg-slate-100/80 flex justify-center overflow-auto min-h-[240px]">
                 {compileErrBox ? (
                   <div className="w-full p-4">
                     <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 font-mono-code text-xs text-rose-700 whitespace-pre-wrap">
@@ -1135,9 +1428,9 @@ export function CompilerWorkspace() {
                     title="DevTracker Live Sandbox Preview"
                     sandbox="allow-scripts"
                     srcDoc={previewDoc}
-                    className={`bg-white border-0 transition-all min-h-[300px] ${
+                    className={`bg-white border-0 transition-all min-h-[240px] ${
                       previewWidth === 'mobile'
-                        ? 'w-[375px] my-3 rounded-2xl shadow-lg border border-slate-200'
+                        ? 'w-[375px] max-w-full my-3 rounded-2xl shadow-lg border border-slate-200'
                         : 'w-full h-full'
                     }`}
                   />

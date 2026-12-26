@@ -255,9 +255,9 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
   return (
     <div className={`space-y-6 dt-reveal transition-opacity ${loading ? 'opacity-65' : 'opacity-100'}`}>
       {/* ROW 1: SCOPED EXECUTIVE SCORECARDS */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
         {/* Card 1: Overall Scope Score */}
-        <div className="rounded-2xl card-clean p-5 space-y-4">
+        <div className="rounded-2xl card-clean p-4 sm:p-5 space-y-4 min-w-0">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
@@ -514,7 +514,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
 
       {/* ROW 2: LINE/AREA TREND GRAPH + DAILY BAR CHART */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-6 rounded-2xl card-clean p-5 space-y-4">
+        <div className="lg:col-span-6 rounded-2xl card-clean p-4 sm:p-5 space-y-4 min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
@@ -571,7 +571,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
           <div className="w-full overflow-x-auto">
             <svg
               viewBox={`0 0 ${chartW} ${chartH}`}
-              className="w-full h-48 select-none"
+              className="w-full h-44 sm:h-52 lg:h-56 select-none"
               onMouseLeave={() => setHoveredTrendIdx(null)}
               role="img"
               aria-label="Daily performance trend line chart"
@@ -673,7 +673,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
         </div>
 
         {/* RIGHT: Daily Bar Chart */}
-        <div className="lg:col-span-6 rounded-2xl card-clean p-5 space-y-4">
+        <div className="lg:col-span-6 rounded-2xl card-clean p-4 sm:p-5 space-y-4 min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
@@ -726,7 +726,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
           </div>
 
           <div
-            className="h-48 pt-3 flex items-end justify-between gap-1.5 sm:gap-2 border-b border-slate-200 pb-2"
+            className="h-44 sm:h-52 lg:h-56 pt-3 flex items-end justify-between gap-1 sm:gap-2 border-b border-slate-200 pb-2"
             onMouseLeave={() => setHoveredBarIdx(null)}
           >
             {trendSeries.map((day, idx) => {
@@ -789,7 +789,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
       {/* ROW 3: DONUT + SECONDARY BREAKDOWN (TYPES / SCOPES / HABIT SUMMARY) + WEEKDAY RHYTHM */}
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
         {/* 1. Donut Chart */}
-        <div className="lg:col-span-4 rounded-2xl card-clean p-5 space-y-4">
+        <div className="lg:col-span-4 rounded-2xl card-clean p-4 sm:p-5 space-y-4 min-w-0">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <PieChart className="h-4 w-4 text-blue-600" />
@@ -800,9 +800,9 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
             </span>
           </div>
 
-          <div className="flex items-center gap-5">
-            <div className="relative h-32 w-32 shrink-0 flex items-center justify-center">
-              <svg viewBox="0 0 120 120" className="h-32 w-32 -rotate-90" aria-hidden="true">
+          <div className="flex flex-col min-[380px]:flex-row items-center gap-4 sm:gap-5">
+            <div className="relative h-28 w-28 sm:h-32 sm:w-32 shrink-0 flex items-center justify-center">
+              <svg viewBox="0 0 120 120" className="h-28 w-28 sm:h-32 sm:w-32 -rotate-90" aria-hidden="true">
                 <circle
                   cx="60"
                   cy="60"
@@ -856,7 +856,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
               </div>
             </div>
 
-            <div className="flex-1 space-y-2.5 text-xs">
+            <div className="w-full flex-1 space-y-2.5 text-xs">
               {[
                 {
                   label: donutLabels.c1,
@@ -1079,7 +1079,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
               <strong>{isAdopt ? 'Adopt' : 'Lose'}</strong> tab to see full analytics here.
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
               {habitsList.map((item) => (
                 <div
                   key={item.id}
@@ -1163,7 +1163,7 @@ export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
                 : 'No recurring tasks yet. Create a Daily Routine Task or enable a recurring reminder on any task to track its permanent score here.'}
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
               {permanentList.map((item) => (
                 <div
                   key={item.id}

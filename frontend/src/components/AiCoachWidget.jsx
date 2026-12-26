@@ -63,7 +63,7 @@ const VOICE_TEST_SAMPLE = {
   mix: 'Assalam o Alaikum! Main tumhara DevTracker AI companion hoon. Chalo aaj mil kar focus aur consistency banate hain!',
 };
 
-export function AiCoachWidget({ user }) {
+export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
   // null until first message -> locks to 'en' or 'mix' until user explicitly asks to switch
   const [lockedLanguage, setLockedLanguage] = useState(null);
   const [autoSpeak, setAutoSpeak] = useState(true);
@@ -429,8 +429,16 @@ export function AiCoachWidget({ user }) {
           lang: resolvedLang,
           text: res.reply,
           speech: res.speech || { text: res.reply },
+          actions: Array.isArray(res.actionsExecuted) ? res.actionsExecuted : [],
         };
         setMessages((prev) => [...prev, botMsg]);
+
+        if (res.mutated && typeof onWorkspaceMutated === 'function') {
+          void onWorkspaceMutated();
+        }
+        if (res.navigateTo && typeof onNavigate === 'function') {
+          onNavigate(res.navigateTo);
+        }
 
         if ((autoSpeak || forceSpeak) && res.reply) {
           void playReplyVoice({
@@ -530,7 +538,7 @@ export function AiCoachWidget({ user }) {
   return (
     <div className="rounded-2xl card-clean flex flex-col">
       {/* Clean Minimal Header — Clear Live CTA, zero filler badges */}
-      <div className="rounded-t-2xl px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-white">
+      <div className="rounded-t-2xl px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shrink-0">
             <Bot className="h-4 w-4" />
@@ -596,7 +604,7 @@ export function AiCoachWidget({ user }) {
             </button>
 
             {voiceMenuOpen ? (
-              <div className="absolute right-0 top-9 z-40 w-60 rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden">
+              <div className="absolute right-0 top-9 z-40 w-[min(15rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden">
                 <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
                   <div>
                     <p className="text-[11px] font-bold text-slate-900 leading-tight">
@@ -676,20 +684,20 @@ export function AiCoachWidget({ user }) {
 
       {/* Real-Time Google Gemini Live Stage OR Clean Chat Thread */}
       {liveActive ? (
-        <div className="h-[400px] px-5 py-6 bg-slate-50/40 flex flex-col items-center justify-between text-center rounded-b-2xl dt-reveal">
+        <div className="h-[clamp(260px,48dvh,420px)] px-4 sm:px-5 py-4 sm:py-6 bg-slate-50/40 flex flex-col items-center justify-between text-center rounded-b-2xl dt-reveal overflow-y-auto">
           <p className="text-xs font-semibold text-blue-600">
             {livePhase === 'connecting' ? 'Connecting...' : `Voice: ${activeVoiceInfo.label}`}
           </p>
 
           {/* Reactive Audio Orb — Single Royal Blue Accent */}
-          <div className="flex flex-col items-center gap-4">
+          <div className="flex flex-col items-center gap-3 sm:gap-4 my-2">
             <button
               type="button"
               onClick={handleInterruptOrb}
               aria-label={
                 livePhase === 'speaking' ? 'Tap to interrupt Gemini' : 'Gemini Live listening'
               }
-              className="relative flex h-32 w-32 items-center justify-center rounded-full cursor-pointer focus:outline-none"
+              className="relative flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full cursor-pointer focus:outline-none"
             >
               <span
                 style={{ transform: `scale(${orbScale * 1.18})` }}
@@ -705,7 +713,7 @@ export function AiCoachWidget({ user }) {
               />
               <span
                 style={{ transform: `scale(${orbScale})` }}
-                className={`relative flex h-20 w-20 items-center justify-center rounded-full text-white shadow-xl transition-transform duration-75 ${
+                className={`relative flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full text-white shadow-xl transition-transform duration-75 ${
                   liveMuted
                     ? 'bg-slate-600 shadow-slate-600/25'
                     : livePhase === 'speaking'
@@ -716,18 +724,18 @@ export function AiCoachWidget({ user }) {
                 }`}
               >
                 {liveMuted ? (
-                  <MicOff className="h-8 w-8" />
+                  <MicOff className="h-7 w-7 sm:h-8 sm:w-8" />
                 ) : livePhase === 'speaking' ? (
-                  <AudioLines className="h-8 w-8" />
+                  <AudioLines className="h-7 w-7 sm:h-8 sm:w-8" />
                 ) : livePhase === 'connecting' ? (
-                  <Radio className="h-8 w-8 animate-spin" />
+                  <Radio className="h-7 w-7 sm:h-8 sm:w-8 animate-spin" />
                 ) : (
-                  <Mic className="h-8 w-8" />
+                  <Mic className="h-7 w-7 sm:h-8 sm:w-8" />
                 )}
               </span>
             </button>
 
-            <div className="space-y-1.5 max-w-xs min-h-[64px]">
+            <div className="space-y-1.5 max-w-xs min-h-[52px] sm:min-h-[64px]">
               <p className="font-display text-sm font-bold text-slate-900">
                 {livePhase === 'connecting'
                   ? 'Connecting to Gemini Live...'
@@ -785,7 +793,7 @@ export function AiCoachWidget({ user }) {
           {/* Clean Companion Chat Thread */}
           <div
             ref={scrollRef}
-            className="h-[320px] overflow-y-auto px-3.5 py-3.5 space-y-2.5 bg-slate-50/40"
+            className="h-[clamp(220px,42dvh,380px)] overflow-y-auto px-3 sm:px-3.5 py-3 sm:py-3.5 space-y-2.5 bg-slate-50/40"
           >
             {messages.map((msg) => {
               const isUser = msg.role === 'user';
@@ -794,7 +802,7 @@ export function AiCoachWidget({ user }) {
               if (isUser) {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-600 px-3.5 py-2 text-xs text-white leading-relaxed shadow-2xs">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-600 px-3.5 py-2 text-xs text-white leading-relaxed shadow-2xs break-words">
                       {msg.text}
                     </div>
                   </div>
@@ -803,10 +811,24 @@ export function AiCoachWidget({ user }) {
 
               return (
                 <div key={msg.id} className="flex justify-start">
-                  <div className="max-w-[90%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs space-y-1.5">
+                  <div className="max-w-[90%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs space-y-1.5 break-words">
                     <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
                       {renderFormattedText(msg.text)}
                     </p>
+
+                    {Array.isArray(msg.actions) && msg.actions.length > 0 ? (
+                      <div className="pt-1.5 border-t border-slate-100 space-y-1">
+                        {msg.actions.map((act, idx) => (
+                          <p
+                            key={idx}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"
+                          >
+                            <Check className="h-3 w-3 shrink-0" />
+                            <span>{act}</span>
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
 
                     <div className="flex justify-end">
                       <button

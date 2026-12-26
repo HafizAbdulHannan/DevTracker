@@ -14,8 +14,8 @@ function ConsistencyRing({ pct, muted = false }) {
   const dashOffset = circumference - (pct / 100) * circumference;
 
   return (
-    <div className="relative h-12 w-12 shrink-0" aria-hidden="true">
-      <svg viewBox="0 0 44 44" className="h-12 w-12 -rotate-90">
+    <div className="relative h-10 w-10 sm:h-12 sm:w-12 shrink-0" aria-hidden="true">
+      <svg viewBox="0 0 44 44" className="h-10 w-10 sm:h-12 sm:w-12 -rotate-90">
         <circle
           cx="22"
           cy="22"
@@ -47,12 +47,12 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
     return (
       <section
         aria-label="Loading summary metrics"
-        className={`grid grid-cols-2 gap-4 ${
+        className={`grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:gap-4 ${
           isDashboard ? 'md:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4'
         }`}
       >
         {Array.from({ length: count }).map((_, idx) => (
-          <div key={idx} className="rounded-2xl card-clean p-5 space-y-3">
+          <div key={idx} className="rounded-2xl card-clean p-3.5 sm:p-5 space-y-3">
             <div className="h-3 w-24 rounded dt-skeleton" />
             <div className="h-8 w-20 rounded-lg dt-skeleton" />
             <div className="h-1.5 w-full rounded-full dt-skeleton" />
@@ -79,31 +79,31 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
 
   return (
     <section
-      className={`grid grid-cols-2 gap-4 ${
+      className={`grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:gap-4 ${
         isDashboard ? 'md:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4'
       }`}
     >
       {/* Today's Consistency */}
-      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
-        <p className="text-xs font-semibold text-slate-600">
+      <div className="rounded-2xl card-clean p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+        <p className="text-xs font-semibold text-slate-600 truncate">
           {isDashboard ? "Today's Consistency" : 'Consistency'}
         </p>
         <div className="flex items-center justify-between gap-2">
-          <p className="font-mono-code text-3xl font-bold text-blue-600 leading-none">{score}%</p>
+          <p className="font-mono-code text-2xl sm:text-3xl font-bold text-blue-600 leading-none">{score}%</p>
           <ConsistencyRing pct={score} />
         </div>
       </div>
 
       {/* Yesterday's Consistency (Dashboard only) */}
       {isDashboard ? (
-        <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
-          <p className="text-xs font-semibold text-slate-600">Yesterday</p>
+        <div className="rounded-2xl card-clean p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+          <p className="text-xs font-semibold text-slate-600 truncate">Yesterday</p>
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-mono-code text-3xl font-bold text-slate-900 leading-none">
+              <p className="font-mono-code text-2xl sm:text-3xl font-bold text-slate-900 leading-none">
                 {yesterdayScore}%
               </p>
-              <p className="mt-1.5 text-xs font-mono-code text-slate-500">
+              <p className="mt-1.5 text-[11px] sm:text-xs font-mono-code text-slate-500 truncate">
                 {yesterdayDone}/{yesterdayTotal} done
               </p>
             </div>
@@ -113,16 +113,16 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
       ) : null}
 
       {/* Completed */}
-      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+      <div className="rounded-2xl card-clean p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs font-semibold text-slate-600">Completed</p>
-            <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900 leading-none">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-600 truncate">Completed</p>
+            <p className="mt-1.5 font-mono-code text-2xl sm:text-3xl font-bold text-slate-900 leading-none">
               {completed}
-              <span className="text-base font-medium text-slate-500"> / {total}</span>
+              <span className="text-sm sm:text-base font-medium text-slate-500"> / {total}</span>
             </p>
           </div>
-          <CheckCircle2 className="h-4.5 w-4.5 text-blue-600 shrink-0" />
+          <CheckCircle2 className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-blue-600 shrink-0" />
         </div>
 
         <div className="space-y-1.5">
@@ -139,15 +139,15 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
       </div>
 
       {/* Focus Time */}
-      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+      <div className="rounded-2xl card-clean p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs font-semibold text-slate-600">Focus Time</p>
-            <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900 leading-none">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-600 truncate">Focus Time</p>
+            <p className="mt-1.5 font-mono-code text-2xl sm:text-3xl font-bold text-slate-900 leading-none truncate">
               {formatMins(spent)}
             </p>
           </div>
-          <Clock className="h-4.5 w-4.5 text-blue-600 shrink-0" />
+          <Clock className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-blue-600 shrink-0" />
         </div>
 
         <div className="space-y-1.5">
@@ -157,22 +157,22 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
               style={{ width: `${timePct}%` }}
             />
           </div>
-          <p className="text-xs font-mono-code text-slate-500">
+          <p className="text-[11px] sm:text-xs font-mono-code text-slate-500 truncate">
             Goal {formatMins(target)}
           </p>
         </div>
       </div>
 
       {/* Armed Reminders */}
-      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+      <div className="rounded-2xl card-clean p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0 min-[360px]:col-span-2 md:col-span-1">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs font-semibold text-slate-600">Reminders</p>
-            <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900 leading-none">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-600 truncate">Reminders</p>
+            <p className="mt-1.5 font-mono-code text-2xl sm:text-3xl font-bold text-slate-900 leading-none">
               {activeReminders}
             </p>
           </div>
-          <BellRing className="h-4.5 w-4.5 text-blue-600 shrink-0" />
+          <BellRing className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-blue-600 shrink-0" />
         </div>
 
         <p className="text-xs text-slate-500">

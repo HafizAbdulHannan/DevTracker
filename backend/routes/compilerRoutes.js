@@ -1,9 +1,12 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn, spawnSync } from 'child_process';
 import { Router } from 'express';
 import { transform as sucraseTransform } from 'sucrase';
+import Snippet from '../models/Snippet.js';
+import { getDbStatus } from '../config/db.js';
 
 const router = Router();
 
@@ -891,6 +894,154 @@ router.post('/run', async (req, res, next) => {
         message: 'Cloud compiler timed out. Please try running your code again.',
       });
     }
+    next(err);
+  }
+});
+
+// =========================================================================
+// Saved Code Snippets CRUD (Persisted in MongoDB Atlas per user)
+// =========================================================================
+const memorySnippets = [];
+
+export async function deleteAllSnippetsForUser(userId) {
+  if (getDbStatus() === 'mongodb') {
+    await Snippet.deleteMany({ userId });
+    return;
+  }
+  for (let i = memorySnippets.length - 1; i >= 0; i -= 1) {
+    if (memorySnippets[i].userId === userId) memorySnippets.splice(i, 1);
+  }
+}
+
+router.get('/snippets', async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    if (getDbStatus() === 'mongodb') {
+      const snippets = await Snippet.find({ userId })
+        .sort({ updatedAt: -1 })
+        .limit(80)
+        .lean();
+      return res.json({ snippets });
+    }
+    const snippets = memorySnippets
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    return res.json({ snippets });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/snippets', async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const title = String(req.body?.title || '').trim().slice(0, 100);
+    const language = String(req.body?.language || 'javascript').trim().toLowerCase().slice(0, 32);
+    const code = String(req.body?.code ?? '');
+    const stdin = String(req.body?.stdin ?? '').slice(0, MAX_STDIN_BYTES);
+    const webFiles = req.body?.webFiles && typeof req.body.webFiles === 'object'
+      ? {
+          html: String(req.body.webFiles.html ?? '').slice(0, MAX_CODE_BYTES),
+          css: String(req.body.webFiles.css ?? '').slice(0, MAX_CODE_BYTES),
+          js: String(req.body.webFiles.js ?? '').slice(0, MAX_CODE_BYTES),
+        }
+      : { html: '', css: '', js: '' };
+
+    if (!title) {
+      return res.status(400).json({ message: 'Snippet title is required.' });
+    }
+    if (Buffer.byteLength(code, 'utf8') > MAX_CODE_BYTES) {
+      return res.status(413).json({ message: 'Code exceeds 64 KB limit.' });
+    }
+
+    if (getDbStatus() === 'mongodb') {
+      const created = await Snippet.create({ userId, title, language, code, webFiles, stdin });
+      return res.status(201).json({ snippet: created });
+    }
+
+    const now = new Date().toISOString();
+    const created = {
+      _id: `snp_${crypto.randomBytes(10).toString('hex')}`,
+      userId,
+      title,
+      language,
+      code,
+      webFiles,
+      stdin,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memorySnippets.unshift(created);
+    return res.status(201).json({ snippet: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/snippets/:id', async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    const updates = {};
+    if (req.body?.title !== undefined) {
+      const t = String(req.body.title || '').trim().slice(0, 100);
+      if (!t) return res.status(400).json({ message: 'Snippet title cannot be empty.' });
+      updates.title = t;
+    }
+    if (req.body?.language !== undefined) {
+      updates.language = String(req.body.language || '').trim().toLowerCase().slice(0, 32);
+    }
+    if (req.body?.code !== undefined) {
+      const c = String(req.body.code ?? '');
+      if (Buffer.byteLength(c, 'utf8') > MAX_CODE_BYTES) {
+        return res.status(413).json({ message: 'Code exceeds 64 KB limit.' });
+      }
+      updates.code = c;
+    }
+    if (req.body?.webFiles && typeof req.body.webFiles === 'object') {
+      updates.webFiles = {
+        html: String(req.body.webFiles.html ?? '').slice(0, MAX_CODE_BYTES),
+        css: String(req.body.webFiles.css ?? '').slice(0, MAX_CODE_BYTES),
+        js: String(req.body.webFiles.js ?? '').slice(0, MAX_CODE_BYTES),
+      };
+    }
+    if (req.body?.stdin !== undefined) {
+      updates.stdin = String(req.body.stdin ?? '').slice(0, MAX_STDIN_BYTES);
+    }
+
+    if (getDbStatus() === 'mongodb') {
+      const updated = await Snippet.findOneAndUpdate(
+        { _id: id, userId },
+        { $set: updates },
+        { new: true }
+      ).lean();
+      if (!updated) return res.status(404).json({ message: 'Snippet not found.' });
+      return res.json({ snippet: updated });
+    }
+
+    const idx = memorySnippets.findIndex((s) => String(s._id) === id && s.userId === userId);
+    if (idx === -1) return res.status(404).json({ message: 'Snippet not found.' });
+    memorySnippets[idx] = { ...memorySnippets[idx], ...updates, updatedAt: new Date().toISOString() };
+    return res.json({ snippet: memorySnippets[idx] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/snippets/:id', async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    if (getDbStatus() === 'mongodb') {
+      const deleted = await Snippet.findOneAndDelete({ _id: id, userId });
+      if (!deleted) return res.status(404).json({ message: 'Snippet not found.' });
+      return res.json({ message: 'Snippet deleted.' });
+    }
+    const idx = memorySnippets.findIndex((s) => String(s._id) === id && s.userId === userId);
+    if (idx === -1) return res.status(404).json({ message: 'Snippet not found.' });
+    memorySnippets.splice(idx, 1);
+    return res.json({ message: 'Snippet deleted.' });
+  } catch (err) {
     next(err);
   }
 });

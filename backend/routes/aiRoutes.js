@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { formatLocalDateISO, getAllTasksRaw } from '../controllers/taskController.js';
 import { getAllHabitsRaw } from '../controllers/habitController.js';
 import { taskAppliesToDayBackend } from '../utils/reminderRules.js';
+import { AI_FUNCTION_DECLARATIONS, executeAiToolCall } from '../services/aiActions.js';
 
 const router = Router();
 
@@ -183,6 +184,7 @@ export function buildCompanionSystemPrompt(stats, lockedLanguage = null, { isLiv
     '- If the user actually completed tasks or built a streak: hype them up genuinely with proud Gen-Z energy ("rare W", "actually locked in", "shabash, respect").',
     '- If the user is stuck, confused, or asks what to do next: give one crystal-clear, practical next step referencing their actual pending task or habit — with a tiny playful nudge.',
     '- If the user just wants to chat, vent, joke around, or discuss an idea: match their vibe naturally without forcing every single sentence back to tasks.',
+    '- WORKSPACE ACTIONS: When the user explicitly asks to add/create a task, complete/fail a task, add/check-in a habit, or open a tab (like Compiler, Analytics, Schedule), call the matching tool immediately instead of only saying you did it. Never claim you modified tasks or habits unless a tool actually succeeded.',
     '',
     languageDirective,
     '',
@@ -348,14 +350,14 @@ function generateLocalFallbackReply(message, lang, stats) {
   };
 }
 
-async function callGeminiCompanion(message, lang, stats, history) {
+async function callGeminiCompanion(ownerId, message, lang, stats, history) {
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
 
   const tone = decideAutonomousTone(message, stats);
   const systemPrompt = buildCompanionSystemPrompt(stats, lang, { isLiveVoice: false });
 
-  const contents = [
+  const baseContents = [
     ...history.slice(-14).map((h) => ({
       role: h.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: String(h.text || '') }],
@@ -365,44 +367,81 @@ async function callGeminiCompanion(message, lang, stats, history) {
 
   for (const model of GEMINI_CHAT_MODELS) {
     try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          apiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            generationConfig: {
-              temperature: 0.9,
-              maxOutputTokens: 700,
-            },
-          }),
+      const contents = [...baseContents];
+      const actionsExecuted = [];
+      let mutated = false;
+      let navigateTo = null;
+
+      for (let round = 0; round < 3; round += 1) {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            apiKey
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents,
+              tools: [{ functionDeclarations: AI_FUNCTION_DECLARATIONS }],
+              generationConfig: {
+                temperature: 0.9,
+                maxOutputTokens: 700,
+              },
+            }),
+          }
+        );
+
+        if (!resp.ok) {
+          console.warn(`[Gemini Chat] ${model} HTTP ${resp.status}`);
+          break;
         }
-      );
 
-      if (!resp.ok) {
-        console.warn(`[Gemini Chat] ${model} HTTP ${resp.status}`);
-        continue;
+        const data = await resp.json();
+        const candidate = data?.candidates?.[0];
+        const parts = candidate?.content?.parts || [];
+        const fnCalls = parts.filter((p) => p.functionCall && p.functionCall.name);
+
+        if (fnCalls.length > 0) {
+          // Append model's exact functionCall turn (preserves Gemini 3 thoughtSignature if present)
+          contents.push({ role: 'model', parts });
+
+          const responseParts = [];
+          for (const part of fnCalls) {
+            const { name, args } = part.functionCall;
+            const exec = await executeAiToolCall(ownerId, name, args);
+            if (exec.mutated) mutated = true;
+            if (exec.navigateTo) navigateTo = exec.navigateTo;
+            if (exec.ok && exec.summary) actionsExecuted.push(exec.summary);
+            responseParts.push({
+              functionResponse: {
+                name,
+                response: exec.result || { ok: exec.ok },
+              },
+            });
+          }
+
+          contents.push({ role: 'user', parts: responseParts });
+          continue;
+        }
+
+        const text = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('')
+          .trim();
+
+        if (!text) break;
+        return {
+          reply: text,
+          speech: { text },
+          tone,
+          model,
+          actionsExecuted,
+          mutated,
+          navigateTo,
+        };
       }
-
-      const data = await resp.json();
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const text = parts
-        .filter((p) => !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('')
-        .trim();
-
-      if (!text) continue;
-      return {
-        reply: text,
-        speech: { text },
-        tone,
-        model,
-      };
     } catch (err) {
       console.warn(`[Gemini Chat] ${model} error:`, err.message);
     }
@@ -515,6 +554,7 @@ router.post('/chat', async (req, res, next) => {
     }
 
     const geminiResult = await callGeminiCompanion(
+      ownerId,
       cleanMessage,
       activeLang,
       stats,
@@ -522,6 +562,7 @@ router.post('/chat', async (req, res, next) => {
     );
 
     if (geminiResult) {
+      const latestStats = geminiResult.mutated ? await gatherLiveContext(ownerId, userName) : stats;
       return res.json({
         reply: geminiResult.reply,
         speech: geminiResult.speech,
@@ -531,7 +572,10 @@ router.post('/chat', async (req, res, next) => {
         languageChanged,
         engine: 'gemini',
         model: geminiResult.model,
-        stats,
+        actionsExecuted: geminiResult.actionsExecuted || [],
+        mutated: Boolean(geminiResult.mutated),
+        navigateTo: geminiResult.navigateTo || null,
+        stats: latestStats,
       });
     }
 

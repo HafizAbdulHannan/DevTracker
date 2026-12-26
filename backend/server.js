@@ -82,6 +82,11 @@ if (shouldServeFrontend) {
     res.sendFile(path.join(frontendDistDir, 'sw.js'));
   });
 
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.setHeader('Content-Type', 'application/manifest+json');
+    res.sendFile(path.join(frontendDistDir, 'manifest.webmanifest'));
+  });
+
   app.use(
     '/assets',
     express.static(path.join(frontendDistDir, 'assets'), {

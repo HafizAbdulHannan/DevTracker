@@ -143,12 +143,12 @@ export function DailyRoutineSection({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+          <table className="w-full min-w-[430px] border-collapse text-left">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/90">
                 <th
                   scope="col"
-                  className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                  className="sticky left-0 z-10 bg-slate-50 px-3 sm:px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-r border-slate-100"
                 >
                   Task Name
                 </th>
@@ -189,7 +189,7 @@ export function DailyRoutineSection({
                 return (
                   <tr key={task._id} className="group hover:bg-slate-50/60 transition-colors">
                     {/* Left Column: Task Name (Click for Full History) */}
-                    <td className="px-3.5 py-2.5 align-middle">
+                    <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 px-3 sm:px-3.5 py-2.5 align-middle border-r border-slate-100">
                       <div className="flex items-center justify-between gap-1.5">
                         <button
                           type="button"
@@ -348,7 +348,7 @@ export function DailyRoutineSection({
   }
 
   return (
-    <section className="max-w-2xl rounded-2xl card-clean overflow-hidden">
+    <section className="w-full max-w-3xl rounded-2xl card-clean overflow-hidden">
       <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shrink-0">

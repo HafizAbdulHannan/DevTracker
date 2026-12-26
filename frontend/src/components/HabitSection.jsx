@@ -60,9 +60,9 @@ export function HabitSection({
   };
 
   return (
-    <section className="space-y-8 dt-reveal">
+    <section className="space-y-6 sm:space-y-8 dt-reveal">
       {/* Clean Add Habit Form (No duplicate heading repeating the page title) */}
-      <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-6 space-y-4">
+      <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-4 sm:p-6 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <input
             type="text"
@@ -167,7 +167,7 @@ export function HabitSection({
             return (
               <div
                 key={habit._id}
-                className="rounded-2xl card-interactive p-5 sm:p-6 space-y-4"
+                className="rounded-2xl card-interactive p-4 sm:p-6 space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-1.5 min-w-0">
@@ -262,7 +262,7 @@ export function HabitSection({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0" aria-label="Last 7 days">
+                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 shrink-0" aria-label="Last 7 days">
                     {last7.map((day) => {
                       const done = completedDates.includes(day.iso);
                       const slipped = slipDates.includes(day.iso);
@@ -274,7 +274,7 @@ export function HabitSection({
                           title={`${day.iso}: ${
                             done ? 'Logged' : slipped ? 'Slipped' : 'Unlogged'
                           }`}
-                          className={`h-8 w-8 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                          className={`h-7 w-7 sm:h-8 sm:w-8 rounded-lg text-[10px] sm:text-[11px] font-semibold cursor-pointer transition-colors ${
                             done
                               ? 'bg-blue-600 text-white'
                               : slipped

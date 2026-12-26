@@ -3,11 +3,13 @@ import {
   BarChart3,
   ChevronDown,
   Code2,
+  Download,
   LayoutDashboard,
   ListChecks,
   LogIn,
   LogOut,
   Moon,
+  Search,
   Settings,
   ShieldBan,
   Sparkles,
@@ -37,6 +39,9 @@ export function Navbar({
   onOpenAuth,
   onOpenAccount,
   onLogout,
+  onOpenCommandPalette,
+  canInstallPwa = false,
+  onInstallPwa,
 }) {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const menuRef = useRef(null);
@@ -78,14 +83,14 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand Logo */}
         <button
           type="button"
           onClick={() => onChangeSection('dashboard')}
-          className="flex items-center gap-2.5 text-left cursor-pointer shrink-0"
+          className="flex items-center gap-2 sm:gap-2.5 text-left cursor-pointer shrink-0 min-w-0"
         >
-          <div className="h-9 w-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20">
+          <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20 shrink-0">
             <svg viewBox="0 0 64 64" fill="none" className="h-full w-full p-1.5" aria-hidden="true">
               <path
                 d="M20 21L11 32L20 43"
@@ -110,18 +115,20 @@ export function Navbar({
               />
             </svg>
           </div>
-          <div>
-            <span className="font-display text-lg font-bold text-slate-900 block leading-tight">
+          <div className="min-w-0">
+            <span className="font-display text-base sm:text-lg font-bold text-slate-900 block leading-tight truncate">
               Dev<span className="text-blue-600">Tracker</span>
             </span>
-            <p className="text-[11px] text-slate-500 leading-none mt-0.5">An AI-Based Tracker</p>
+            <p className="hidden min-[360px]:block text-[10px] sm:text-[11px] text-slate-500 leading-none mt-0.5 truncate">
+              An AI-Based Tracker
+            </p>
           </div>
         </button>
 
         {/* Center Navigation Pills (Desktop) */}
         <nav
           aria-label="Workspace sections"
-          className="hidden lg:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/90 p-1"
+          className="hidden lg:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/90 p-1 shrink-0"
         >
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -131,13 +138,13 @@ export function Navbar({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeSection(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all whitespace-nowrap ${
                   active
                     ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{item.label}</span>
                 {item.count > 0 ? (
                   <span
@@ -153,18 +160,44 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Right Controls: Active Timer (if running), Dark/Light Mode Toggle, Profile */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right Controls: Active Timer (if running), Quick Cmd+K, Install PWA (if available), Dark/Light Mode, Profile */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {user && onOpenCommandPalette ? (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Open Command Palette (Ctrl + K)"
+              aria-label="Open command palette"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white p-2 sm:px-2.5 sm:py-1.5 text-xs font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <kbd className="hidden sm:inline font-mono-code text-[10px] text-slate-500">Ctrl K</kbd>
+            </button>
+          ) : null}
+
+          {canInstallPwa && onInstallPwa ? (
+            <button
+              type="button"
+              onClick={onInstallPwa}
+              title="Install DevTracker as an app"
+              aria-label="Install DevTracker app"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 xl:px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Install</span>
+            </button>
+          ) : null}
+
           {activeTimer ? (
             <button
               type="button"
               onClick={onStopTimer}
               title={`Stop timer for ${activeTaskTitle || 'task'}`}
-              className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+              className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-blue-200 bg-blue-50 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
             >
-              <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
               <span className="font-mono-code">{formatElapsed(activeTimer.elapsedSeconds)}</span>
-              <Square className="h-3 w-3 fill-current" />
+              <Square className="h-3 w-3 fill-current shrink-0" />
             </button>
           ) : null}
 
@@ -174,17 +207,17 @@ export function Navbar({
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white p-2 sm:px-2.5 xl:px-3 sm:py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
           >
             {isDark ? (
               <>
                 <Sun className="h-3.5 w-3.5 text-blue-400" />
-                <span className="hidden sm:inline">Light</span>
+                <span className="hidden sm:inline lg:hidden xl:inline">Light</span>
               </>
             ) : (
               <>
                 <Moon className="h-3.5 w-3.5 text-blue-600" />
-                <span className="hidden sm:inline">Dark</span>
+                <span className="hidden sm:inline lg:hidden xl:inline">Dark</span>
               </>
             )}
           </button>
@@ -197,24 +230,24 @@ export function Navbar({
               aria-haspopup="menu"
               aria-expanded={profileMenuOpen}
               aria-label={user ? `Account menu for ${user.name}` : 'Sign in or sign up'}
-              className={`inline-flex items-center gap-1.5 rounded-full border p-1 pr-2.5 text-xs font-semibold cursor-pointer transition-all ${
+              className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full border p-1 pr-2 sm:pr-2.5 text-xs font-semibold cursor-pointer transition-all ${
                 user
                   ? 'border-blue-200 bg-blue-50/80 text-blue-900 hover:bg-blue-100/80'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600'
               }`}
             >
               <span
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold ${
+                className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold shrink-0 ${
                   user ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-600'
                 }`}
               >
                 {user ? getInitials(user.name) : <User className="h-4 w-4" />}
               </span>
-              <span className="hidden sm:inline max-w-[92px] truncate">
+              <span className="hidden sm:inline max-w-[88px] truncate">
                 {user ? user.name.split(' ')[0] : 'Sign In'}
               </span>
               <ChevronDown
-                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                className={`h-3.5 w-3.5 text-slate-400 transition-transform shrink-0 ${
                   profileMenuOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -223,7 +256,7 @@ export function Navbar({
             {profileMenuOpen ? (
               <div
                 role="menu"
-                className="absolute right-0 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-40"
+                className="absolute right-0 mt-2 w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-40"
               >
                 {user ? (
                   <>
@@ -261,6 +294,21 @@ export function Navbar({
                         <LogIn className="h-3.5 w-3.5 text-slate-400" />
                         <span>Switch Account</span>
                       </button>
+
+                      {canInstallPwa && onInstallPwa ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            onInstallPwa();
+                          }}
+                          className="sm:hidden w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Install App</span>
+                        </button>
+                      ) : null}
                     </div>
 
                     <div className="pt-1 border-t border-slate-100">
@@ -313,9 +361,9 @@ export function Navbar({
         </div>
       </div>
 
-      {/* Tablet / Mobile Navigation Strip */}
-      <div className="lg:hidden border-t border-slate-100 bg-slate-50/80 px-3 py-2">
-        <div className="grid grid-cols-6 gap-1">
+      {/* Tablet / Mobile Navigation Strip — horizontally scrollable pill rail on narrow phones, clean 6-col bar on >= 640px */}
+      <div className="lg:hidden border-t border-slate-100 bg-slate-50/80 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 py-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 sm:gap-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -324,14 +372,23 @@ export function Navbar({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeSection(item.id)}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 px-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg py-1.5 px-2.5 sm:px-1.5 text-xs sm:text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-600'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span>{item.label}</span>
+                {item.count > 0 ? (
+                  <span
+                    className={`rounded px-1 py-0.5 font-mono-code text-[10px] leading-none ${
+                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                ) : null}
               </button>
             );
           })}

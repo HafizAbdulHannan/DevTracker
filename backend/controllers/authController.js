@@ -10,8 +10,29 @@ import {
 import { getLocalUsers, setLocalUsers } from '../utils/localStore.js';
 import { deleteAllTasksForUser } from './taskController.js';
 import { deleteAllHabitsForUser } from './habitController.js';
+import { deleteAllSnippetsForUser } from '../routes/compilerRoutes.js';
+import { isEmailConfigured, sendPasswordResetEmail } from '../services/notificationService.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const OTP_EXPIRY_MINUTES = 10;
+const MAX_OTP_ATTEMPTS = 5;
+
+function hashResetOtp(email, otp) {
+  const secret = String(process.env.JWT_SECRET || 'devtracker-reset-salt');
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${String(email).toLowerCase()}|${String(otp).trim()}`)
+    .digest('hex');
+}
+
+function safeHexEqual(a = '', b = '') {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
 
 export function normalizeTimezone(tz, fallback = 'Asia/Karachi') {
   const clean = String(tz || '').trim().slice(0, 64);
@@ -400,8 +421,189 @@ export async function deleteAccount(req, res, next) {
       setLocalUsers(users.filter((u) => String(u._id) !== userId));
     }
 
-    await Promise.all([deleteAllTasksForUser(userId), deleteAllHabitsForUser(userId)]);
+    await Promise.all([
+      deleteAllTasksForUser(userId),
+      deleteAllHabitsForUser(userId),
+      deleteAllSnippetsForUser(userId),
+    ]);
     return res.json({ message: 'Account and all associated data permanently deleted.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function requestPasswordReset(req, res, next) {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(cleanEmail)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+    if (!isEmailConfigured()) {
+      return res.status(503).json({
+        message: 'Email delivery is not configured on this server yet.',
+      });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashResetOtp(cleanEmail, otp);
+    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+    const genericMsg =
+      'If an account exists for that email, a 6-digit reset code has been sent (valid for 10 minutes).';
+
+    if (getDbStatus() === 'mongodb') {
+      const user = await User.findOne({ email: cleanEmail });
+      if (!user) {
+        return res.json({ message: genericMsg, expiresMinutes: OTP_EXPIRY_MINUTES });
+      }
+      user.resetCodeHash = otpHash;
+      user.resetCodeExpiresAt = expiresAt;
+      user.resetCodeAttempts = 0;
+      await user.save();
+
+      const mail = await sendPasswordResetEmail({
+        to: user.email,
+        userName: user.name,
+        otp,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+      });
+      if (!mail.sent) {
+        return res.status(502).json({
+          message: mail.reason || 'Could not send reset email. Please try again.',
+        });
+      }
+      return res.json({ message: genericMsg, expiresMinutes: OTP_EXPIRY_MINUTES });
+    }
+
+    const users = getLocalUsers();
+    const idx = users.findIndex((u) => u.email === cleanEmail);
+    if (idx === -1) {
+      return res.json({ message: genericMsg, expiresMinutes: OTP_EXPIRY_MINUTES });
+    }
+    const nextUsers = [...users];
+    nextUsers[idx] = {
+      ...nextUsers[idx],
+      resetCodeHash: otpHash,
+      resetCodeExpiresAt: expiresAt.toISOString(),
+      resetCodeAttempts: 0,
+    };
+    setLocalUsers(nextUsers);
+
+    const mail = await sendPasswordResetEmail({
+      to: nextUsers[idx].email,
+      userName: nextUsers[idx].name,
+      otp,
+      expiresMinutes: OTP_EXPIRY_MINUTES,
+    });
+    if (!mail.sent) {
+      return res.status(502).json({
+        message: mail.reason || 'Could not send reset email. Please try again.',
+      });
+    }
+    return res.json({ message: genericMsg, expiresMinutes: OTP_EXPIRY_MINUTES });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resetPasswordWithOtp(req, res, next) {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const otp = String(req.body?.otp || '').replace(/\s+/g, '');
+    const newPassword = String(req.body?.newPassword || '');
+    const confirmPassword =
+      req.body?.confirmPassword !== undefined ? String(req.body.confirmPassword) : newPassword;
+
+    if (!EMAIL_RE.test(cleanEmail)) {
+      return res.status(400).json({ message: 'Valid email address is required.' });
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ message: 'Please enter the 6-digit code sent to your email.' });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ message: 'Passwords do not match.' });
+    }
+    const pwError = validatePasswordStrength(newPassword);
+    if (pwError) {
+      return res.status(400).json({ message: pwError });
+    }
+
+    const incomingHash = hashResetOtp(cleanEmail, otp);
+
+    if (getDbStatus() === 'mongodb') {
+      const user = await User.findOne({ email: cleanEmail }).select(
+        '+passwordHash +resetCodeHash +resetCodeExpiresAt +resetCodeAttempts'
+      );
+      if (!user || !user.resetCodeHash || !user.resetCodeExpiresAt) {
+        return res.status(400).json({ message: 'Invalid or expired verification code.' });
+      }
+      if (Date.now() > new Date(user.resetCodeExpiresAt).getTime()) {
+        user.resetCodeHash = '';
+        user.resetCodeExpiresAt = null;
+        user.resetCodeAttempts = 0;
+        await user.save();
+        return res.status(400).json({ message: 'Verification code has expired. Request a new code.' });
+      }
+      if ((Number(user.resetCodeAttempts) || 0) >= MAX_OTP_ATTEMPTS) {
+        user.resetCodeHash = '';
+        user.resetCodeExpiresAt = null;
+        await user.save();
+        return res.status(429).json({ message: 'Too many wrong attempts. Request a new reset code.' });
+      }
+      if (!safeHexEqual(incomingHash, user.resetCodeHash)) {
+        user.resetCodeAttempts = (Number(user.resetCodeAttempts) || 0) + 1;
+        await user.save();
+        return res.status(400).json({ message: 'Incorrect verification code.' });
+      }
+
+      user.passwordHash = hashPassword(newPassword);
+      user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
+      user.status = 'active';
+      user.resetCodeHash = '';
+      user.resetCodeExpiresAt = null;
+      user.resetCodeAttempts = 0;
+      const saved = await user.save();
+      return res.json({
+        message: 'Password updated successfully.',
+        ...buildAuthResponse(saved),
+      });
+    }
+
+    const users = getLocalUsers();
+    const idx = users.findIndex((u) => u.email === cleanEmail);
+    const target = idx !== -1 ? users[idx] : null;
+    if (!target || !target.resetCodeHash || !target.resetCodeExpiresAt) {
+      return res.status(400).json({ message: 'Invalid or expired verification code.' });
+    }
+    if (Date.now() > new Date(target.resetCodeExpiresAt).getTime()) {
+      return res.status(400).json({ message: 'Verification code has expired. Request a new code.' });
+    }
+    if ((Number(target.resetCodeAttempts) || 0) >= MAX_OTP_ATTEMPTS) {
+      return res.status(429).json({ message: 'Too many wrong attempts. Request a new reset code.' });
+    }
+    if (!safeHexEqual(incomingHash, target.resetCodeHash)) {
+      const nextUsers = [...users];
+      nextUsers[idx] = { ...target, resetCodeAttempts: (Number(target.resetCodeAttempts) || 0) + 1 };
+      setLocalUsers(nextUsers);
+      return res.status(400).json({ message: 'Incorrect verification code.' });
+    }
+
+    const updated = {
+      ...target,
+      passwordHash: hashPassword(newPassword),
+      tokenVersion: (Number(target.tokenVersion) || 0) + 1,
+      status: 'active',
+      resetCodeHash: '',
+      resetCodeExpiresAt: null,
+      resetCodeAttempts: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextUsers = [...users];
+    nextUsers[idx] = updated;
+    setLocalUsers(nextUsers);
+    return res.json({
+      message: 'Password updated successfully.',
+      ...buildAuthResponse(updated),
+    });
   } catch (err) {
     next(err);
   }

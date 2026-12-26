@@ -2,10 +2,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =========================================================================
-   DevTracker Color System — Porcelain White · Royal Cobalt · Deep Indigo · Crisp Teal
+   DevTracker Color System — Porcelain White · Royal Cobalt · Deep Indigo · Crisp Teal · Warm Gold
    Light Mode: Cool Porcelain (#F4F7FB) + Pure White (#FFFFFF) + Midnight Ink (#0B1528)
    Dark Mode:  Obsidian Navy (#070D19) + Midnight Surface (#0E1729) + Ice White (#F8FAFC)
    Accents:    Royal Cobalt (#2563EB) + Indigo (#4338CA) + Crisp Teal (#0D9488 / #14B8A6)
+               + Warm Champagne Gold (#D97706 light / #FBBF24 dark)
    Semantic:   Emerald (#10B981) Done/Pass · Coral Rose (#E11D48) Failed/Error
    ========================================================================= */
 :root {
@@ -13,6 +14,8 @@
   --dt-accent-deep: #4338ca;
   --dt-accent-hover: #1d4ed8;
   --dt-companion: #0d9488;
+  --dt-gold: #d97706;
+  --dt-gold-soft: rgba(217, 119, 6, 0.1);
   --dt-surface: #ffffff;
   --dt-canvas: #f4f7fb;
   --dt-border: #dce5f2;
@@ -25,6 +28,8 @@ html.dark {
   --dt-accent-deep: #4f46e5;
   --dt-accent-hover: #2563eb;
   --dt-companion: #14b8a6;
+  --dt-gold: #fbbf24;
+  --dt-gold-soft: rgba(251, 191, 36, 0.14);
   --dt-surface: #0e1729;
   --dt-canvas: #070d19;
   --dt-border: #1e2f4d;
@@ -37,9 +42,27 @@ html.dark {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--dt-canvas);
     color: var(--dt-text);
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  summary,
+  [role='button'] {
+    touch-action: manipulation;
   }
 
   html.dark {
@@ -219,9 +242,51 @@ html.dark {
   background-image: linear-gradient(135deg, #1d4ed8 0%, #312e81 100%);
 }
 
-/* Cobalt -> Teal gradient on horizontal progress bar tracks */
+/* Cobalt -> Teal -> Warm Gold gradient on horizontal progress bar tracks */
 .rounded-full.overflow-hidden > .bg-blue-600 {
-  background-image: linear-gradient(90deg, #2563eb 0%, #0d9488 100%);
+  background-image: linear-gradient(90deg, #2563eb 0%, #0d9488 68%, #f59e0b 100%);
+}
+
+/* Signature 2px Cobalt -> Teal -> Warm Gold accent hairline on sticky header (preserves border-b) */
+header.sticky::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #2563eb 0%, #0d9488 55%, #f59e0b 100%);
+  pointer-events: none;
+}
+
+/* Subtle ambient cobalt + champagne-gold backdrop sheen (preserves pure white cards) */
+body {
+  background-image:
+    radial-gradient(ellipse 60% 45% at 12% 0%, rgba(37, 99, 235, 0.06), transparent 65%),
+    radial-gradient(ellipse 50% 40% at 92% 6%, rgba(217, 119, 6, 0.055), transparent 65%);
+  background-attachment: fixed;
+}
+
+/* Warm Gold highlights on Streaks, Awards, Quotes, Reminders & Light toggle (never inside solid blue buttons) */
+.lucide-flame,
+.lucide-award,
+.lucide-quote,
+.lucide-bell-ring,
+.lucide-sun {
+  color: var(--dt-gold);
+}
+
+.bg-blue-600 .lucide-flame,
+.bg-blue-600 .lucide-award,
+.bg-blue-600 .lucide-quote,
+.bg-blue-600 .lucide-bell-ring,
+.bg-blue-600 .lucide-sun {
+  color: #ffffff;
+}
+
+/* Warm Gold accent border on Quotes & Poetry couplet */
+.border-l-2.border-blue-600 {
+  border-left-color: var(--dt-gold);
 }
 
 .bg-blue-50,
@@ -295,11 +360,6 @@ html.dark {
   background-color: #0e1729;
   border-color: #1e2f4d;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-}
-
-.dark .card-interactive:hover {
-  border-color: rgba(45, 212, 191, 0.45);
-  box-shadow: 0 8px 26px -14px rgba(20, 184, 166, 0.32), 0 8px 22px -14px rgba(59, 130, 246, 0.38);
 }
 
 .dark .input-clean {
@@ -396,7 +456,23 @@ html.dark {
   background-image: linear-gradient(135deg, #3b82f6 0%, #4f46e5 100%);
 }
 .dark .rounded-full.overflow-hidden > .bg-blue-600 {
-  background-image: linear-gradient(90deg, #3b82f6 0%, #14b8a6 100%);
+  background-image: linear-gradient(90deg, #3b82f6 0%, #14b8a6 66%, #fbbf24 100%);
+}
+
+html.dark body {
+  background-image:
+    radial-gradient(ellipse 60% 45% at 10% 0%, rgba(37, 99, 235, 0.14), transparent 65%),
+    radial-gradient(ellipse 48% 38% at 92% 4%, rgba(251, 191, 36, 0.08), transparent 62%);
+  background-attachment: fixed;
+}
+
+.dark header.sticky::before {
+  background: linear-gradient(90deg, #3b82f6 0%, #14b8a6 55%, #fbbf24 100%);
+}
+
+.dark .card-interactive:hover {
+  border-color: rgba(251, 191, 36, 0.42);
+  box-shadow: 0 8px 26px -14px rgba(251, 191, 36, 0.2), 0 8px 24px -14px rgba(59, 130, 246, 0.36);
 }
 
 .dark .text-blue-600 {
@@ -498,4 +574,38 @@ html.dark {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Mobile performance & safe-area polish */
+@media (max-width: 767px) {
+  body,
+  html.dark body {
+    background-attachment: scroll;
+  }
+}
+
+/* Short-height viewports (landscape phones, small laptops <= 620px tall) */
+@media (max-height: 620px) {
+  main.dt-main-shell {
+    padding-top: 1rem;
+    padding-bottom: 1.5rem;
+  }
+}
+
+/* Clean Print / PDF Analytics Report layout */
+@media print {
+  header.sticky,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0b1528 !important;
+  }
+  .card-clean,
+  .card-interactive {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
 }

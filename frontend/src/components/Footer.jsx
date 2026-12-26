@@ -1,14 +1,14 @@
 export function Footer() {
   return (
-    <footer className="border-t border-slate-200 bg-white mt-16">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+    <footer className="border-t border-slate-200 bg-white mt-10 sm:mt-16">
+      <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 lg:px-8 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left text-xs text-slate-500">
         <p>&copy; 2026 DevTracker. All Rights Reserved.</p>
 
-        <div className="flex flex-wrap items-center justify-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
           <span>
             Developed by <strong className="font-semibold text-blue-600">Hafiz Abdul Hannan</strong>
           </span>
-          <span className="text-slate-300">•</span>
+          <span className="hidden min-[380px]:inline text-slate-300">•</span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700">
             <svg viewBox="0 0 24 16" className="h-3 w-4 rounded-[2px] shrink-0" aria-hidden="true">
               <rect width="6" height="16" fill="#FFFFFF" />

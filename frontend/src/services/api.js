@@ -55,6 +55,8 @@ async function request(path, options = {}) {
     const isAuthAttempt =
       path.startsWith('/auth/login') ||
       path.startsWith('/auth/signup') ||
+      path.startsWith('/auth/forgot-password') ||
+      path.startsWith('/auth/reset-password') ||
       path.startsWith('/auth/deactivate') ||
       path.startsWith('/auth/account');
 
@@ -81,6 +83,20 @@ export function signupUser(payload) {
 
 export function loginUser(payload) {
   return request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function requestPasswordResetEmail(email) {
+  return request('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPasswordWithCode(payload) {
+  return request('/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -301,5 +317,29 @@ export function runCompilerCode(payload) {
   return request('/compiler/run', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export function fetchSnippets() {
+  return request('/compiler/snippets');
+}
+
+export function createSnippet(payload) {
+  return request('/compiler/snippets', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSnippet(id, payload) {
+  return request(`/compiler/snippets/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSnippet(id) {
+  return request(`/compiler/snippets/${id}`, {
+    method: 'DELETE',
   });
 }

@@ -20,6 +20,21 @@ const userSchema = new mongoose.Schema(
       required: true,
       select: false,
     },
+    resetCodeHash: {
+      type: String,
+      default: '',
+      select: false,
+    },
+    resetCodeExpiresAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    resetCodeAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
     tokenVersion: {
       type: Number,
       default: 0,

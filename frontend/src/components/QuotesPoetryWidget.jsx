@@ -193,7 +193,7 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
   };
 
   return (
-    <div className="rounded-2xl card-clean p-5 space-y-4">
+    <div className="rounded-2xl card-clean p-4 sm:p-5 space-y-3.5 sm:space-y-4">
       {/* Clean Header — Zero filler badges */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -261,7 +261,7 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
           {current.urdu ? (
             <p
               dir="rtl"
-              className="text-right text-lg leading-loose font-medium text-slate-900 whitespace-pre-line"
+              className="text-right text-base sm:text-lg leading-loose font-medium text-slate-900 whitespace-pre-line break-words"
               style={{ fontFamily: "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif" }}
             >
               {current.urdu}

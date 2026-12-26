@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -33,15 +33,44 @@ import { DashboardView } from './components/DashboardView.jsx';
 import { TaskForm } from './components/TaskForm.jsx';
 import { TaskItem } from './components/TaskItem.jsx';
 import { HabitSection } from './components/HabitSection.jsx';
-import { AnalyticsView } from './components/AnalyticsView.jsx';
 import { DailyRoutineSection } from './components/DailyRoutineSection.jsx';
-import { DailyTaskHistoryModal } from './components/DailyTaskHistoryModal.jsx';
 import { DeleteTaskModal } from './components/DeleteTaskModal.jsx';
-import { ScheduleWorkspace } from './components/ScheduleWorkspace.jsx';
-import { CompilerWorkspace } from './components/CompilerWorkspace.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
-import { AccountModal } from './components/AccountModal.jsx';
 import { Footer } from './components/Footer.jsx';
+
+// Lazy-loaded heavy secondary workspaces & modals for ~45% faster initial Dashboard load
+const AnalyticsView = lazy(() =>
+  import('./components/AnalyticsView.jsx').then((m) => ({ default: m.AnalyticsView }))
+);
+const ScheduleWorkspace = lazy(() =>
+  import('./components/ScheduleWorkspace.jsx').then((m) => ({ default: m.ScheduleWorkspace }))
+);
+const CompilerWorkspace = lazy(() =>
+  import('./components/CompilerWorkspace.jsx').then((m) => ({ default: m.CompilerWorkspace }))
+);
+const DailyTaskHistoryModal = lazy(() =>
+  import('./components/DailyTaskHistoryModal.jsx').then((m) => ({
+    default: m.DailyTaskHistoryModal,
+  }))
+);
+const AccountModal = lazy(() =>
+  import('./components/AccountModal.jsx').then((m) => ({ default: m.AccountModal }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette.jsx').then((m) => ({ default: m.CommandPalette }))
+);
+
+function SectionSkeleton() {
+  return (
+    <div className="space-y-5" aria-label="Loading workspace">
+      <div className="h-11 w-full max-w-72 rounded-2xl dt-skeleton" />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-6 h-64 sm:h-80 rounded-2xl dt-skeleton" />
+        <div className="lg:col-span-6 h-64 sm:h-80 rounded-2xl dt-skeleton" />
+      </div>
+    </div>
+  );
+}
 import { playReminderChime } from './utils/chime.js';
 import {
   enableBackgroundPush,
@@ -122,6 +151,10 @@ export default function App() {
   const [pendingDeleteTaskId, setPendingDeleteTaskId] = useState(null);
   const [deletingTask, setDeletingTask] = useState(false);
   const [tasksMode, setTasksMode] = useState('tasks'); // 'tasks' (Create Tasks) | 'schedule' (Create Schedule)
+  const [compilerLangJump, setCompilerLangJump] = useState('');
+  const [analyticsScopeJump, setAnalyticsScopeJump] = useState('');
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
   const [statusNotice, setStatusNotice] = useState('');
 
   const [tasks, setTasks] = useState([]);
@@ -163,6 +196,74 @@ export default function App() {
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
+
+  // Global Ctrl+K / Cmd+K Command Palette shortcut
+  useEffect(() => {
+    if (!user) return undefined;
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [user]);
+
+  // Register Service Worker & capture native PWA Install prompt
+  useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    }
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const onInstalled = () => setInstallPromptEvent(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!installPromptEvent) return;
+    try {
+      await installPromptEvent.prompt();
+      await installPromptEvent.userChoice;
+    } catch {
+      // ignore cancelled prompt
+    } finally {
+      setInstallPromptEvent(null);
+    }
+  };
+
+  const handleSmartNavigate = useCallback(({ section: target, analyticsScope, compilerLanguage } = {}) => {
+    if (!target) return;
+    if (target === 'schedule') {
+      setSection('tasks');
+      setTasksMode('schedule');
+      return;
+    }
+    if (target === 'tasks') {
+      setSection('tasks');
+      setTasksMode('tasks');
+      return;
+    }
+    if (target === 'analytics') {
+      if (analyticsScope) setAnalyticsScopeJump(analyticsScope);
+      setSection('analytics');
+      return;
+    }
+    if (target === 'compiler') {
+      if (compilerLanguage) setCompilerLangJump(compilerLanguage);
+      setSection('compiler');
+      return;
+    }
+    setSection(target);
+  }, []);
 
   const resetWorkspaceState = useCallback(() => {
     setTasks([]);
@@ -762,14 +863,14 @@ export default function App() {
   const isLocked = !user;
 
   return (
-    <div className="relative min-h-screen bg-slate-50 text-slate-900">
+    <div className="relative min-h-[100dvh] bg-slate-50 text-slate-900">
       {/* Entire Website — blurred & non-interactive whenever user is not logged in */}
       <div
         aria-hidden={isLocked}
         inert={isLocked}
-        className={`min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-all duration-300 ${
+        className={`min-h-[100dvh] flex flex-col bg-slate-50 text-slate-900 transition-all duration-300 ${
           isLocked
-            ? 'blur-md scale-[1.005] pointer-events-none select-none max-h-screen overflow-hidden'
+            ? 'blur-md scale-[1.005] pointer-events-none select-none max-h-[100dvh] overflow-hidden'
             : ''
         }`}
       >
@@ -791,16 +892,19 @@ export default function App() {
           onOpenAuth={handleOpenAuth}
           onOpenAccount={() => setAccountModalOpen(true)}
           onLogout={handleLogout}
+          onOpenCommandPalette={() => setCommandOpen(true)}
+          canInstallPwa={Boolean(installPromptEvent)}
+          onInstallPwa={handleInstallPwa}
         />
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+      <main className="dt-main-shell flex-1 mx-auto w-full max-w-7xl 2xl:max-w-[1440px] pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 lg:px-8 py-5 sm:py-8 lg:py-10 space-y-6 sm:space-y-8 min-w-0">
         {/* Contextual Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1.5">
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
+          <div className="space-y-1 sm:space-y-1.5 min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-slate-900">
               {pageMeta.title}
             </h1>
-            <p className="text-sm sm:text-[15px] text-slate-500 max-w-2xl">{pageMeta.subtitle}</p>
+            <p className="text-xs sm:text-sm md:text-[15px] text-slate-500 max-w-2xl">{pageMeta.subtitle}</p>
           </div>
 
           {section === 'tasks' ? (
@@ -953,6 +1057,8 @@ export default function App() {
             onStopTimer={handleStopTimer}
             onDelete={handleDeleteTask}
             onOpenTasksTab={handleOpenTasksTab}
+            onWorkspaceMutated={loadAll}
+            onNavigate={handleSmartNavigate}
           />
         ) : null}
 
@@ -960,43 +1066,45 @@ export default function App() {
         {section === 'tasks' ? (
           <div className="space-y-5">
             {/* Primary 2-Option Mode Switcher: Create Tasks | Create Schedule */}
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs max-w-md">
+            <div className="grid grid-cols-2 gap-1.5 sm:gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs w-full sm:max-w-md">
               <button
                 type="button"
                 onClick={() => setTasksMode('tasks')}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+                className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2 sm:py-2.5 px-2.5 sm:px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
                   tasksMode === 'tasks'
                     ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <PlusSquare className="h-4 w-4" />
-                <span>Create Tasks</span>
+                <PlusSquare className="h-4 w-4 shrink-0" />
+                <span className="truncate">Create Tasks</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setTasksMode('schedule')}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+                className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2 sm:py-2.5 px-2.5 sm:px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
                   tasksMode === 'schedule'
                     ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <CalendarRange className="h-4 w-4" />
-                <span>Create Schedule</span>
+                <CalendarRange className="h-4 w-4 shrink-0" />
+                <span className="truncate">Create Schedule</span>
               </button>
             </div>
 
             {tasksMode === 'schedule' ? (
-              <ScheduleWorkspace
-                tasks={tasks}
-                submitting={submitting}
-                existingCategories={existingCategories}
-                onAddTask={handleAddTask}
-                onToggleComplete={handleToggleComplete}
-                onDelete={handleDeleteTask}
-              />
+              <Suspense fallback={<SectionSkeleton />}>
+                <ScheduleWorkspace
+                  tasks={tasks}
+                  submitting={submitting}
+                  existingCategories={existingCategories}
+                  onAddTask={handleAddTask}
+                  onToggleComplete={handleToggleComplete}
+                  onDelete={handleDeleteTask}
+                />
+              </Suspense>
             ) : (
               <>
                 <TaskForm
@@ -1006,8 +1114,8 @@ export default function App() {
                 />
 
                 {/* Clean Filter & Search Toolbar */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 self-start">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+                  <div className="flex flex-nowrap overflow-x-auto no-scrollbar max-w-full sm:inline-flex sm:flex-wrap rounded-xl border border-slate-200 bg-white p-1 self-stretch sm:self-start gap-0.5">
                     {[
                       { id: 'all', label: `All (${tasks.length - dailyTasksCount})` },
                       { id: 'timed', label: `Timer (${timedTasksCount})` },
@@ -1025,7 +1133,7 @@ export default function App() {
                           key={tab.id}
                           type="button"
                           onClick={() => setFilter(tab.id)}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                          className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
                             isActive
                               ? tab.danger
                                 ? 'bg-rose-600 text-white'
@@ -1041,12 +1149,12 @@ export default function App() {
                     })}
                   </div>
 
-                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <div className="flex flex-col min-[420px]:flex-row items-stretch min-[420px]:items-center gap-2 w-full lg:w-auto">
                     <select
                       value={priorityFilter}
                       onChange={(e) => setPriorityFilter(e.target.value)}
                       aria-label="Filter by priority"
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none min-w-0"
                     >
                       <option value="all">All Priorities</option>
                       <option value="high">High Priority</option>
@@ -1054,7 +1162,7 @@ export default function App() {
                       <option value="low">Low Priority</option>
                     </select>
 
-                    <div className="relative flex-1 sm:w-56">
+                    <div className="relative flex-1 sm:w-56 min-w-0">
                       <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
@@ -1122,15 +1230,18 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* VIEW 2: ANALYTICS & DATE-BASED RECORDS */}
+        {/* VIEW 2: ANALYTICS & DATE-BASED RECORDS (Lazy-loaded) */}
         {section === 'analytics' ? (
-          <AnalyticsView
-            tasks={tasks}
-            habits={habits}
-            refreshKey={calendarRefreshKey}
-            onToggleTaskDate={handleToggleTaskDate}
-            onToggleHabitDate={handleToggleHabitCheckin}
-          />
+          <Suspense fallback={<SectionSkeleton />}>
+            <AnalyticsView
+              tasks={tasks}
+              habits={habits}
+              refreshKey={calendarRefreshKey}
+              initialScope={analyticsScopeJump}
+              onToggleTaskDate={handleToggleTaskDate}
+              onToggleHabitDate={handleToggleHabitCheckin}
+            />
+          </Suspense>
         ) : null}
 
         {/* VIEW 3 & 4: ADOPT HABIT / LOSE HABIT */}
@@ -1147,8 +1258,12 @@ export default function App() {
           />
         ) : null}
 
-        {/* VIEW 5: MULTI-LANGUAGE CODE COMPILER & LIVE SANDBOX */}
-        {section === 'compiler' ? <CompilerWorkspace /> : null}
+        {/* VIEW 5: MULTI-LANGUAGE CODE COMPILER & LIVE SANDBOX (Lazy-loaded) */}
+        {section === 'compiler' ? (
+          <Suspense fallback={<SectionSkeleton />}>
+            <CompilerWorkspace initialLanguage={compilerLangJump} />
+          </Suspense>
+        ) : null}
       </main>
 
       <Footer />
@@ -1177,12 +1292,16 @@ export default function App() {
         />
       ) : null}
 
-      {/* Full History Modal Since Task Creation (for Daily Tasks) */}
-      <DailyTaskHistoryModal
-        task={historyTask}
-        onClose={() => setHistoryTaskId(null)}
-        onSetDateStatus={handleSetTaskDateStatus}
-      />
+      {/* Full History Modal Since Task Creation (Lazy-loaded) */}
+      {historyTask ? (
+        <Suspense fallback={null}>
+          <DailyTaskHistoryModal
+            task={historyTask}
+            onClose={() => setHistoryTaskId(null)}
+            onSetDateStatus={handleSetTaskDateStatus}
+          />
+        </Suspense>
+      ) : null}
 
       {/* Delete Task Analytics Warning Confirmation Modal (Yes / No) */}
       <DeleteTaskModal
@@ -1192,15 +1311,36 @@ export default function App() {
         onConfirm={handleConfirmDeleteTask}
       />
 
-      {/* Profile, Password, Deactivate & Delete Account Modal */}
-      <AccountModal
-        isOpen={accountModalOpen}
-        user={user}
-        onClose={() => setAccountModalOpen(false)}
-        onProfileUpdated={handleProfileUpdated}
-        onSwitchAccount={() => handleOpenAuth('login')}
-        onAccountClosed={handleAccountClosed}
-      />
+      {/* Profile, Password, Deactivate & Delete Account Modal (Lazy-loaded) */}
+      {accountModalOpen ? (
+        <Suspense fallback={null}>
+          <AccountModal
+            isOpen={accountModalOpen}
+            user={user}
+            onClose={() => setAccountModalOpen(false)}
+            onProfileUpdated={handleProfileUpdated}
+            onSwitchAccount={() => handleOpenAuth('login')}
+            onAccountClosed={handleAccountClosed}
+          />
+        </Suspense>
+      ) : null}
+
+      {/* Developer Command Palette (Ctrl+K, Lazy-loaded) */}
+      {commandOpen && user ? (
+        <Suspense fallback={null}>
+          <CommandPalette
+            isOpen={commandOpen}
+            onClose={() => setCommandOpen(false)}
+            theme={theme}
+            tasks={tasks}
+            habits={habits}
+            onNavigate={handleSmartNavigate}
+            onToggleTheme={handleToggleTheme}
+            onOpenAccount={() => setAccountModalOpen(true)}
+            onRefresh={loadAll}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -9,7 +9,9 @@ import {
   ChevronRight,
   Circle,
   Clock,
+  Download,
   ListChecks,
+  Printer,
   ShieldBan,
   Sparkles,
   TrendingUp,
@@ -52,20 +54,35 @@ function formatMins(mins) {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
+function csvCell(val) {
+  const s = String(val ?? '');
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
 export function AnalyticsView({
   tasks,
   habits,
   refreshKey,
+  initialScope = '',
   onToggleTaskDate,
   onToggleHabitDate,
 }) {
   const todayISO = formatLocalDateISO();
   const initialDate = new Date();
 
-  const [scope, setScope] = useState('tasks'); // 'tasks' | 'schedule' | 'adopt' | 'lose'
+  const [scope, setScope] = useState(() =>
+    ['tasks', 'schedule', 'adopt', 'lose'].includes(initialScope) ? initialScope : 'tasks'
+  );
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayISO);
+
+  useEffect(() => {
+    if (['tasks', 'schedule', 'adopt', 'lose'].includes(initialScope)) {
+      setScope(initialScope);
+    }
+  }, [initialScope]);
 
   const [calendarData, setCalendarData] = useState(null);
   const [loadingCal, setLoadingCal] = useState(true);
@@ -286,45 +303,127 @@ export function AnalyticsView({
 
   const activeTabMeta = ANALYTICS_TABS.find((t) => t.id === scope) || ANALYTICS_TABS[0];
 
+  const handleExportCsv = () => {
+    const rows = [];
+    const sc = analyticsData?.scores || {};
+    rows.push(['DevTracker Analytics Export', activeTabMeta.label, todayISO]);
+    rows.push(['Overall Score', `${sc.overallPerformanceScore ?? 0}%`, `Grade: ${sc.grade || '-'}`]);
+    rows.push([]);
+
+    rows.push(['--- 14-Day Daily Trend ---']);
+    rows.push(['Date', 'Weekday', 'Completed / Clean', 'Failed / Slips', 'Daily Score (%)']);
+    for (const day of analyticsData?.dailyTrend || []) {
+      rows.push([day.date, day.weekday, day.primaryDone ?? 0, day.failed ?? 0, day.score ?? 0]);
+    }
+    rows.push([]);
+
+    if (isHabitScope) {
+      rows.push([`--- ${activeTabMeta.label} Habits ---`]);
+      rows.push(['Name', 'Mode', 'Current Streak', 'Best Streak', 'Target Days', 'Total Logged', 'Total Slips', 'Trigger', 'Replacement']);
+      for (const h of scopedDatasets[scope] || []) {
+        rows.push([
+          h.name,
+          h.mode,
+          h.streakDays || 0,
+          h.bestStreak || 0,
+          h.targetDays || 21,
+          (h.completedDates || []).length,
+          Math.max(Number(h.slipCount) || 0, (h.slipDates || []).length),
+          h.trigger || '',
+          h.replacement || '',
+        ]);
+      }
+    } else {
+      rows.push([`--- ${activeTabMeta.label} Records ---`]);
+      rows.push(['Title', 'Category', 'Type', 'Priority', 'Status', 'Scheduled Date', 'Target Mins', 'Spent Mins', 'Completed Days', 'Failed Days', 'Schedule Scope', 'Time Slot']);
+      for (const t of scopedDatasets[scope] || []) {
+        rows.push([
+          t.title,
+          t.category || '',
+          t.taskType || 'timed',
+          t.priority || 'medium',
+          t.status || (t.completed ? 'completed' : 'active'),
+          t.scheduledDate || '',
+          t.targetMinutes || 0,
+          t.spentMinutes || 0,
+          (t.completedDates || []).length,
+          (t.failedDates || []).length,
+          t.schedule?.isScheduled ? t.schedule.scope : '',
+          t.schedule?.isScheduled ? `${t.schedule.startTime || ''}-${t.schedule.endTime || ''}` : '',
+        ]);
+      }
+    }
+
+    const csvText = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `devtracker-${scope}-analytics-${todayISO}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="space-y-8 dt-reveal">
-      {/* 4-OPTION ANALYTICS SWITCHER: TASKS | SCHEDULE | ADOPT | LOSE (Zero filler 0 counts) */}
-      <div
-        role="tablist"
-        aria-label="Analytics views"
-        className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5"
-      >
-        {ANALYTICS_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = scope === tab.id;
-          const count = scopedDatasets[tab.id]?.length ?? 0;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setScope(tab.id)}
-              className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
-                active
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{tab.label}</span>
-              {count > 0 ? (
-                <span
-                  className={`rounded-md px-1.5 py-0.5 font-mono-code text-[10px] leading-none ${
-                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  {count}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+    <div className="space-y-6 sm:space-y-8 dt-reveal">
+      {/* 4-OPTION ANALYTICS SWITCHER + EXPORT / PRINT ACTIONS */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Analytics views"
+          className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 w-full sm:w-auto"
+        >
+          {ANALYTICS_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = scope === tab.id;
+            const count = scopedDatasets[tab.id]?.length ?? 0;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setScope(tab.id)}
+                className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{tab.label}</span>
+                {count > 0 ? (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono-code text-[10px] leading-none shrink-0 ${
+                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 no-print w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 cursor-pointer transition-colors"
+          >
+            <Printer className="h-3.5 w-3.5 shrink-0" />
+            <span>Print Report</span>
+          </button>
+        </div>
       </div>
 
       {/* SCOPED EXECUTIVE SCORECARDS & GRAPHS */}
@@ -345,7 +444,7 @@ export function AnalyticsView({
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Scoped Date Selector Calendar */}
-        <div className="lg:col-span-7 rounded-2xl card-clean p-5 space-y-4">
+        <div className="lg:col-span-7 rounded-2xl card-clean p-3.5 sm:p-5 space-y-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900">{monthTitle}</h2>
@@ -403,11 +502,11 @@ export function AnalyticsView({
           </div>
 
           {/* Weekday Labels */}
-          <div className="grid grid-cols-7 gap-1.5 text-center">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center">
             {CALENDAR_WEEKDAYS.map((day) => (
               <div
                 key={day}
-                className="py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                className="py-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400"
               >
                 {day}
               </div>
@@ -416,13 +515,13 @@ export function AnalyticsView({
 
           {/* Calendar Grid */}
           <div
-            className={`grid grid-cols-7 gap-1.5 transition-opacity ${
+            className={`grid grid-cols-7 gap-1 sm:gap-1.5 transition-opacity ${
               loadingCal ? 'opacity-65' : 'opacity-100'
             }`}
           >
             {gridCells.map((cell) => {
               if (cell.empty) {
-                return <div key={cell.key} className="aspect-square rounded-xl bg-slate-50/40" />;
+                return <div key={cell.key} className="aspect-square rounded-lg sm:rounded-xl bg-slate-50/40" />;
               }
 
               const metrics = cell.metrics;
@@ -440,7 +539,7 @@ export function AnalyticsView({
                   key={cell.key}
                   type="button"
                   onClick={() => setSelectedDate(cell.iso)}
-                  className={`relative aspect-square rounded-xl border p-1.5 sm:p-2 flex flex-col justify-between text-left cursor-pointer transition-all ${
+                  className={`relative aspect-square rounded-lg sm:rounded-xl border p-1 sm:p-2 flex flex-col justify-between text-left cursor-pointer transition-all ${
                     INTENSITY_CLASSES[intensity]
                   } ${
                     isSelected
@@ -450,9 +549,9 @@ export function AnalyticsView({
                       : ''
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex items-center justify-between gap-0.5 sm:gap-1">
                     <span
-                      className={`font-mono-code text-xs font-semibold leading-none ${
+                      className={`font-mono-code text-[11px] sm:text-xs font-semibold leading-none ${
                         isToday && !isStrongFill ? 'text-blue-600' : ''
                       }`}
                     >
@@ -460,7 +559,7 @@ export function AnalyticsView({
                     </span>
                     {isToday ? (
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
+                        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
                           isStrongFill ? 'bg-white' : 'bg-blue-600'
                         }`}
                         title="Today"
@@ -468,11 +567,11 @@ export function AnalyticsView({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between gap-1">
-                    <div className="flex items-center gap-1">
+                  <div className="flex items-center justify-between gap-0.5 sm:gap-1">
+                    <div className="flex items-center gap-0.5 sm:gap-1">
                       {totalDone > 0 ? (
                         <span
-                          className={`font-mono-code text-[10px] font-semibold leading-none ${
+                          className={`font-mono-code text-[9px] sm:text-[10px] font-semibold leading-none ${
                             isStrongFill ? 'text-blue-100' : 'text-blue-700'
                           }`}
                         >
@@ -544,7 +643,7 @@ export function AnalyticsView({
         </div>
 
         {/* RIGHT: Selected Date Complete Records Panel for Current Scope */}
-        <div className="lg:col-span-5 rounded-2xl card-clean p-5 space-y-5">
+        <div className="lg:col-span-5 rounded-2xl card-clean p-4 sm:p-5 space-y-4 sm:space-y-5 min-w-0">
           {/* Date Header + Success Ratio Ring */}
           <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
             <div className="min-w-0">
