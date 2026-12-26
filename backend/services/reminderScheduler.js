@@ -7,7 +7,10 @@ import {
   setLocalTasks,
   setLocalUsers,
 } from '../utils/localStore.js';
-import { formatLocalDateISO } from '../controllers/taskController.js';
+import {
+  evaluateReminderOnDate,
+  normalizeReminder,
+} from '../utils/reminderRules.js';
 import {
   isEmailConfigured,
   sendReminderEmail,
@@ -23,20 +26,20 @@ function getTaskStatus(task) {
   return 'active';
 }
 
-function getNormalizedReminder(task) {
+function getNormalizedReminder(task, fallbackISO = '') {
   const rem = task?.reminder && typeof task.reminder === 'object' ? task.reminder : {};
-  const type = rem.type || 'daily';
-  const time = rem.time || task?.reminderTime || '09:00';
   const enabled = Boolean(
-    rem.enabled !== undefined ? rem.enabled : task?.reminderEnabled && Boolean(time)
+    rem.enabled !== undefined ? rem.enabled : task?.reminderEnabled && Boolean(task?.reminderTime)
   );
-  return {
-    enabled,
-    type,
-    time,
-    intervalHours: Math.max(1, Math.min(24, Number(rem.intervalHours) || 2)),
-    daysOfWeek: Array.isArray(rem.daysOfWeek) && rem.daysOfWeek.length > 0 ? rem.daysOfWeek : [1],
-  };
+  return normalizeReminder(
+    {
+      ...rem,
+      enabled,
+      time: rem.time || task?.reminderTime || '09:00',
+    },
+    {},
+    task?.scheduledDate || fallbackISO
+  );
 }
 
 function parseMinutesOfDay(hhmm) {
@@ -50,18 +53,72 @@ function parseMinutesOfDay(hhmm) {
   return h * 60 + m;
 }
 
+const WEEKDAY_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
 /**
- * Evaluates whether a task reminder should fire right now on the server.
+ * Computes exact local date, weekday, and clock minutes inside a user's IANA timezone
+ * (e.g. 'Asia/Karachi'), so cloud servers running on UTC fire reminders at the user's exact local time.
+ */
+export function getZonedClockParts(date, timeZone = 'Asia/Karachi') {
+  let tz = String(timeZone || 'Asia/Karachi').trim();
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  } catch {
+    tz = 'UTC';
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  }
+
+  const parts = formatter.formatToParts(date);
+  const pick = (type) => parts.find((p) => p.type === type)?.value || '';
+  const year = pick('year');
+  const month = pick('month');
+  const day = pick('day');
+  const rawHour = Number(pick('hour')) || 0;
+  const hours = rawHour === 24 ? 0 : rawHour;
+  const minutes = Number(pick('minute')) || 0;
+  const weekday = WEEKDAY_MAP[pick('weekday')] ?? date.getUTCDay();
+
+  return {
+    timeZone: tz,
+    isoDate: `${year}-${month}-${day}`,
+    hours,
+    minutes,
+    nowMin: hours * 60 + minutes,
+    weekday,
+  };
+}
+
+/**
+ * Evaluates whether a task reminder should fire right now on the server in the owner's timezone.
  * Uses persisted lastReminderKey + lastReminderSentAt to guarantee exactly-once delivery per slot.
  */
-function evaluateServerReminder(task, now) {
+function evaluateServerReminder(task, now, ownerTimeZone = 'Asia/Karachi') {
   if (getTaskStatus(task) !== 'active') return null;
 
-  const rem = getNormalizedReminder(task);
-  if (!rem.enabled) return null;
+  const zoned = getZonedClockParts(now, ownerTimeZone);
+  const todayISO = zoned.isoDate;
 
-  const todayISO = formatLocalDateISO(now);
-  const weekday = now.getDay();
+  const rem = getNormalizedReminder(task, todayISO);
+  if (!rem.enabled) return null;
 
   // For untimed daily tasks, skip reminding again if today is already completed/failed
   if (task.taskType === 'daily') {
@@ -89,49 +146,22 @@ function evaluateServerReminder(task, now) {
     };
   }
 
-  // 2) Clock-based schedules: once, daily, weekdays, mon-to-mon, weekly, custom
-  const targetMin = parseMinutesOfDay(rem.time);
+  // 2) Calendar & Custom schedules (once, daily, weekdays, mon-to-mon, weekly, all 7 custom modes)
+  const dateEval = evaluateReminderOnDate(task, rem, todayISO);
+  if (!dateEval.matches) return null;
+
+  const targetTime = dateEval.time || rem.time;
+  const targetMin = parseMinutesOfDay(targetTime);
   if (targetMin === null) return null;
 
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowMin = zoned.nowMin;
   // Fire within [targetMin, targetMin + 2] window so a 30s tick never misses it
   if (nowMin < targetMin || nowMin > targetMin + 2) return null;
 
-  let matchesDay = false;
-  let triggerLabel = `Reminder (${rem.time})`;
-
-  switch (rem.type) {
-    case 'once':
-      matchesDay = (task.scheduledDate || todayISO) === todayISO;
-      triggerLabel = `Scheduled · ${rem.time}`;
-      break;
-    case 'daily':
-      matchesDay = true;
-      triggerLabel = `Daily · ${rem.time}`;
-      break;
-    case 'weekdays':
-      matchesDay = weekday >= 1 && weekday <= 5;
-      triggerLabel = `Weekdays · ${rem.time}`;
-      break;
-    case 'mon-to-mon':
-      matchesDay = weekday === 1;
-      triggerLabel = `Mon to Mon · ${rem.time}`;
-      break;
-    case 'weekly':
-    case 'custom':
-      matchesDay = rem.daysOfWeek.includes(weekday);
-      triggerLabel = `Weekly · ${rem.time}`;
-      break;
-    default:
-      matchesDay = false;
-  }
-
-  if (!matchesDay) return null;
-
-  const slotKey = `${rem.type}:${todayISO}:${rem.time}`;
+  const slotKey = `${rem.type}:${rem.customMode || ''}:${todayISO}:${targetTime}`;
   if (task.lastReminderKey === slotKey) return null;
 
-  return { slotKey, triggerLabel };
+  return { slotKey, triggerLabel: dateEval.triggerLabel || `Reminder (${targetTime})` };
 }
 
 async function markTaskReminded(taskId, slotKey, now) {
@@ -215,7 +245,7 @@ async function runReminderTick() {
       const owner = userMap.get(String(task.userId));
       if (!owner) continue;
 
-      const hit = evaluateServerReminder(task, now);
+      const hit = evaluateServerReminder(task, now, owner.timezone || 'Asia/Karachi');
       if (!hit) continue;
 
       // Record slot immediately so concurrent ticks never duplicate

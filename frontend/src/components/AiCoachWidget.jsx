@@ -45,8 +45,9 @@ function renderFormattedText(text) {
 }
 
 function buildWelcomeMessage(user) {
-  const first = user?.name ? ` ${user.name.split(' ')[0]}` : '';
-  const text = `Hi${first}! I'm your DevTracker AI companion. Type anything or press Live for a real-time Gemini voice conversation — I'll match your language and stay in it until you ask me to switch.`;
+  const first = user?.name ? user.name.trim().split(/\s+/)[0] : '';
+  const greeting = first ? `Welcome back, ${first}.` : 'Welcome to DevTracker.';
+  const text = `${greeting} I am DevTracker AI — your personal workspace companion for daily focus, progress insights, and real-time voice sessions. Type a message below or select Live to begin; I will stay in your chosen language unless you ask me to switch.`;
   return {
     id: `welcome-${Date.now()}`,
     role: 'assistant',
@@ -520,9 +521,6 @@ export function AiCoachWidget({ user }) {
     setMessages([buildWelcomeMessage(user)]);
   };
 
-  const langBadgeLabel =
-    lockedLanguage === 'en' ? 'English' : lockedLanguage === 'mix' ? 'Urdu' : 'Auto Lang';
-
   const activeVoiceInfo =
     GEMINI_VOICES.find((v) => v.id === geminiVoice) || GEMINI_VOICES[0];
 
@@ -531,31 +529,29 @@ export function AiCoachWidget({ user }) {
 
   return (
     <div className="rounded-2xl card-clean flex flex-col">
-      {/* Clean Minimal Header */}
-      <div className="rounded-t-2xl px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-white">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shrink-0 shadow-xs shadow-blue-600/20">
+      {/* Clean Minimal Header — Clear Live CTA, zero filler badges */}
+      <div className="rounded-t-2xl px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-white">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shrink-0">
             <Bot className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h2 className="font-display text-sm font-bold text-slate-900 leading-tight truncate">
+              <h2 className="font-display text-base font-bold text-slate-900 leading-tight truncate">
                 DevTracker AI
               </h2>
-              <span
-                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                  liveActive ? 'bg-rose-500 animate-pulse' : 'bg-emerald-500'
-                }`}
-              />
+              {liveActive ? (
+                <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+              ) : null}
             </div>
-            <p className="text-[10px] text-slate-500 leading-tight truncate">
-              {liveActive ? `Gemini Live · ${activeVoiceInfo.label}` : 'Gemini Companion & Live Voice'}
+            <p className="text-xs text-slate-500 leading-tight truncate">
+              {liveActive ? `Live Voice · ${activeVoiceInfo.label}` : 'Chat & Gemini Live Voice'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {/* True Google Gemini Live Native Audio Button */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Primary Clear CTA: Real-time Gemini Live Voice */}
           <button
             type="button"
             onClick={toggleLiveSession}
@@ -564,32 +560,24 @@ export function AiCoachWidget({ user }) {
                 ? 'End Gemini Live Voice conversation'
                 : 'Start real-time Gemini Live Voice conversation'
             }
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition-all ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
               liveActive
-                ? 'bg-rose-600 text-white hover:bg-rose-700 shadow-xs shadow-rose-600/25'
-                : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs shadow-blue-600/25'
+                ? 'bg-rose-600 text-white hover:bg-rose-700'
+                : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs shadow-blue-600/20'
             }`}
           >
             {liveActive ? (
               <>
-                <PhoneOff className="h-3 w-3" />
+                <PhoneOff className="h-3.5 w-3.5" />
                 <span>End</span>
               </>
             ) : (
               <>
-                <Radio className="h-3 w-3" />
+                <Radio className="h-3.5 w-3.5" />
                 <span>Live</span>
               </>
             )}
           </button>
-
-          {/* Auto-locked Language Indicator */}
-          <span
-            title="Automatically matches your first message language and stays locked until you ask to switch."
-            className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-600"
-          >
-            {langBadgeLabel}
-          </span>
 
           {/* Gemini Studio Voice Picker */}
           <div className="relative" ref={voiceMenuRef}>
@@ -688,19 +676,12 @@ export function AiCoachWidget({ user }) {
 
       {/* Real-Time Google Gemini Live Stage OR Clean Chat Thread */}
       {liveActive ? (
-        <div className="h-[378px] px-5 py-5 bg-slate-50/40 flex flex-col items-center justify-between text-center rounded-b-2xl">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-semibold text-blue-700">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  livePhase === 'connecting' ? 'bg-amber-500 animate-ping' : 'bg-blue-600 animate-pulse'
-                }`}
-              />
-              Gemini Live Native Audio · {activeVoiceInfo.label}
-            </span>
-          </div>
+        <div className="h-[400px] px-5 py-6 bg-slate-50/40 flex flex-col items-center justify-between text-center rounded-b-2xl dt-reveal">
+          <p className="text-xs font-semibold text-blue-600">
+            {livePhase === 'connecting' ? 'Connecting...' : `Voice: ${activeVoiceInfo.label}`}
+          </p>
 
-          {/* Reactive Audio Orb (responds smoothly to real mic & Gemini voice amplitude) */}
+          {/* Reactive Audio Orb — Single Royal Blue Accent */}
           <div className="flex flex-col items-center gap-4">
             <button
               type="button"
@@ -716,7 +697,7 @@ export function AiCoachWidget({ user }) {
                   liveMuted
                     ? 'bg-slate-400/15'
                     : livePhase === 'speaking'
-                    ? 'bg-indigo-500/25'
+                    ? 'bg-blue-600/25'
                     : livePhase === 'listening'
                     ? 'bg-blue-500/20'
                     : 'bg-blue-500/10 animate-pulse'
@@ -726,11 +707,11 @@ export function AiCoachWidget({ user }) {
                 style={{ transform: `scale(${orbScale})` }}
                 className={`relative flex h-20 w-20 items-center justify-center rounded-full text-white shadow-xl transition-transform duration-75 ${
                   liveMuted
-                    ? 'bg-slate-500 shadow-slate-500/25'
+                    ? 'bg-slate-600 shadow-slate-600/25'
                     : livePhase === 'speaking'
-                    ? 'bg-gradient-to-br from-blue-600 to-indigo-600 shadow-indigo-600/35'
+                    ? 'bg-blue-700 shadow-blue-600/35'
                     : livePhase === 'listening'
-                    ? 'bg-gradient-to-br from-blue-500 to-blue-700 shadow-blue-600/35'
+                    ? 'bg-blue-600 shadow-blue-600/35'
                     : 'bg-slate-700 shadow-slate-700/25'
                 }`}
               >
@@ -753,8 +734,8 @@ export function AiCoachWidget({ user }) {
                   : liveMuted
                   ? 'Microphone muted'
                   : livePhase === 'speaking'
-                  ? 'Gemini is speaking...'
-                  : 'Listening — speak freely'}
+                  ? 'Speaking...'
+                  : 'Listening — speak naturally'}
               </p>
 
               {livePhase === 'speaking' && liveAiCaption ? (
@@ -766,8 +747,8 @@ export function AiCoachWidget({ user }) {
                   &ldquo;{liveUserCaption}&rdquo;
                 </p>
               ) : (
-                <p className="text-[11px] text-slate-500">
-                  Talk naturally in Urdu or English — you can interrupt anytime just like Gemini Live.
+                <p className="text-xs text-slate-500">
+                  Speak in Urdu or English. Tap the orb anytime to interrupt.
                 </p>
               )}
             </div>
@@ -779,9 +760,9 @@ export function AiCoachWidget({ user }) {
               type="button"
               onClick={handleToggleLiveMute}
               disabled={livePhase === 'connecting'}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50 ${
                 liveMuted
-                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                  ? 'border-blue-300 bg-blue-50 text-blue-700'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
@@ -792,7 +773,7 @@ export function AiCoachWidget({ user }) {
             <button
               type="button"
               onClick={endLiveSession}
-              className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 shadow-sm shadow-rose-600/25 cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer transition-colors"
             >
               <PhoneOff className="h-3.5 w-3.5" />
               <span>End Live</span>

@@ -13,6 +13,17 @@ import { deleteAllHabitsForUser } from './habitController.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+export function normalizeTimezone(tz, fallback = 'Asia/Karachi') {
+  const clean = String(tz || '').trim().slice(0, 64);
+  if (!clean) return fallback;
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: clean });
+    return clean;
+  } catch {
+    return fallback;
+  }
+}
+
 function sanitizeUser(user) {
   if (!user) return null;
   return {
@@ -23,6 +34,7 @@ function sanitizeUser(user) {
     bio: user.bio || '',
     status: user.status || 'active',
     emailRemindersEnabled: user.emailRemindersEnabled !== false,
+    timezone: user.timezone || 'Asia/Karachi',
     pushSubscriptionsCount: Array.isArray(user.pushSubscriptions)
       ? user.pushSubscriptions.length
       : 0,
@@ -43,7 +55,7 @@ function buildAuthResponse(user) {
 
 export async function signup(req, res, next) {
   try {
-    const { name, email, password, role = 'Developer' } = req.body || {};
+    const { name, email, password, role = 'Developer', timezone } = req.body || {};
 
     const cleanName = String(name || '').trim().slice(0, 80);
     if (cleanName.length < 2) {
@@ -61,6 +73,7 @@ export async function signup(req, res, next) {
     }
 
     const cleanRole = String(role || 'Developer').trim().slice(0, 60) || 'Developer';
+    const cleanTimezone = normalizeTimezone(timezone);
     const passwordHash = hashPassword(password);
 
     if (getDbStatus() === 'mongodb') {
@@ -78,6 +91,7 @@ export async function signup(req, res, next) {
         bio: '',
         status: 'active',
         emailRemindersEnabled: true,
+        timezone: cleanTimezone,
         pushSubscriptions: [],
       });
       return res.status(201).json(buildAuthResponse(created));
@@ -99,6 +113,7 @@ export async function signup(req, res, next) {
       bio: '',
       status: 'active',
       emailRemindersEnabled: true,
+      timezone: cleanTimezone,
       pushSubscriptions: [],
       createdAt: nowISO,
       updatedAt: nowISO,
@@ -115,18 +130,21 @@ export async function signup(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const { email, password, reactivate = false } = req.body || {};
+    const { email, password, reactivate = false, timezone } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
 
     if (!EMAIL_RE.test(cleanEmail) || !password) {
       return res.status(400).json({ message: 'Valid email and password are required.' });
     }
 
+    const incomingTz = timezone ? normalizeTimezone(timezone, '') : '';
+
     if (getDbStatus() === 'mongodb') {
       const user = await User.findOne({ email: cleanEmail }).select('+passwordHash');
       if (!user || !verifyPassword(password, user.passwordHash)) {
         return res.status(401).json({ message: 'Invalid email or password.' });
       }
+      let dirty = false;
       if (user.status === 'deactivated') {
         if (!reactivate) {
           return res.status(403).json({
@@ -135,8 +153,13 @@ export async function login(req, res, next) {
           });
         }
         user.status = 'active';
-        await user.save();
+        dirty = true;
       }
+      if (incomingTz && user.timezone !== incomingTz) {
+        user.timezone = incomingTz;
+        dirty = true;
+      }
+      if (dirty) await user.save();
       return res.json(buildAuthResponse(user));
     }
 
@@ -157,6 +180,18 @@ export async function login(req, res, next) {
       nextUsers[idx] = {
         ...nextUsers[idx],
         status: 'active',
+        ...(incomingTz ? { timezone: incomingTz } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      setLocalUsers(nextUsers);
+      return res.json(buildAuthResponse(nextUsers[idx]));
+    }
+
+    if (incomingTz && users[idx].timezone !== incomingTz) {
+      const nextUsers = [...users];
+      nextUsers[idx] = {
+        ...nextUsers[idx],
+        timezone: incomingTz,
         updatedAt: new Date().toISOString(),
       };
       setLocalUsers(nextUsers);

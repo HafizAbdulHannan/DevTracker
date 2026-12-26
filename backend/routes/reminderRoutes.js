@@ -9,6 +9,8 @@ import {
   sendWebPushNotifications,
 } from '../services/notificationService.js';
 
+import { normalizeTimezone } from '../controllers/authController.js';
+
 const router = Router();
 
 async function getUserRecord(userId) {
@@ -37,6 +39,7 @@ router.get('/status', async (req, res, next) => {
       vapidPublicKey: getVapidPublicKey(),
       emailConfigured: isEmailConfigured(),
       emailRemindersEnabled: user.emailRemindersEnabled !== false,
+      timezone: user.timezone || 'Asia/Karachi',
       pushSubscriptionsCount: (user.pushSubscriptions || []).length,
       userEmail: user.email,
     });
@@ -140,27 +143,34 @@ router.post('/push-unsubscribe', async (req, res, next) => {
 
 router.patch('/preferences', async (req, res, next) => {
   try {
-    const enabled = Boolean(req.body?.emailRemindersEnabled);
+    const hasEmailPref = req.body?.emailRemindersEnabled !== undefined;
+    const hasTz = req.body?.timezone !== undefined;
+    const nextEmail = hasEmailPref ? Boolean(req.body.emailRemindersEnabled) : undefined;
+    const nextTz = hasTz ? normalizeTimezone(req.body.timezone, '') : '';
 
     if (getDbStatus() === 'mongodb') {
       const user = await User.findById(req.user.id);
       if (!user) return res.status(404).json({ message: 'User not found.' });
-      user.emailRemindersEnabled = enabled;
+      if (nextEmail !== undefined) user.emailRemindersEnabled = nextEmail;
+      if (nextTz) user.timezone = nextTz;
       await user.save();
       return res.json({
         emailRemindersEnabled: user.emailRemindersEnabled,
+        timezone: user.timezone || 'Asia/Karachi',
       });
     }
 
     const updated = await saveLocalUserMutation(req.user.id, (u) => ({
       ...u,
-      emailRemindersEnabled: enabled,
+      ...(nextEmail !== undefined ? { emailRemindersEnabled: nextEmail } : {}),
+      ...(nextTz ? { timezone: nextTz } : {}),
       updatedAt: new Date().toISOString(),
     }));
     if (!updated) return res.status(404).json({ message: 'User not found.' });
 
     return res.json({
-      emailRemindersEnabled: updated.emailRemindersEnabled,
+      emailRemindersEnabled: updated.emailRemindersEnabled !== false,
+      timezone: updated.timezone || 'Asia/Karachi',
     });
   } catch (err) {
     next(err);

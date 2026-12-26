@@ -2,30 +2,37 @@ import { useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
+  CalendarRange,
+  Clock,
   Flame,
   Layers,
   PieChart,
   Repeat,
+  ShieldBan,
   Sparkles,
+  Target,
   TrendingUp,
 } from 'lucide-react';
 import { formatReminderLabel } from '../utils/reminders.js';
 
-function MiniGauge({ value, color = '#2563eb', size = 56, strokeWidth = 5 }) {
+function MiniGauge({ value, color = '#2563eb', size = 58, strokeWidth = 5 }) {
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
   const r = (size - strokeWidth * 2) / 2;
   const c = 2 * Math.PI * r;
   const offset = c - (pct / 100) * c;
 
   return (
-    <div className="relative shrink-0 flex items-center justify-center" style={{ width: size, height: size }}>
+    <div
+      className="relative shrink-0 flex items-center justify-center"
+      style={{ width: size, height: size }}
+    >
       <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle
           cx={size / 2}
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="#e2e8f0"
+          className="stroke-slate-200"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -46,10 +53,23 @@ function MiniGauge({ value, color = '#2563eb', size = 56, strokeWidth = 5 }) {
   );
 }
 
-export function AnalyticsCharts({ data, loading }) {
+function formatMins(mins) {
+  if (!mins || mins <= 0) return '0m';
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+export function AnalyticsCharts({ scope = 'tasks', data, loading }) {
   const [range, setRange] = useState(14); // 7 | 14
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState(null);
   const [hoveredBarIdx, setHoveredBarIdx] = useState(null);
+
+  const isSchedule = scope === 'schedule';
+  const isAdopt = scope === 'adopt';
+  const isLose = scope === 'lose';
+  const isHabitScope = isAdopt || isLose;
 
   const scores = data?.scores || {
     overallPerformanceScore: 0,
@@ -59,16 +79,23 @@ export function AnalyticsCharts({ data, loading }) {
     permanentCompletedTotal: 0,
     permanentExpectedTotal: 0,
     permanentTasksCount: 0,
-    habitConsistencyScore: 0,
-    habitCheckins14d: 0,
-    habitSlips14d: 0,
-    bestHabitStreak: 0,
     taskSuccessRatio: 0,
     historicalTaskWins: 0,
     historicalTaskFails: 0,
     focusTimeScore: 0,
+    totalMinutesSpent: 0,
+    totalMinutesTarget: 0,
+    consistencyScore: 0,
+    checkins14d: 0,
+    slips14d: 0,
+    allTimeCheckins: 0,
+    allTimeSlips: 0,
+    cleanRatio: 0,
+    avgTargetProgress: 0,
+    bestHabitStreak: 0,
     currentStreakDays: 0,
     bestStreakDays: 0,
+    totalItems: 0,
   };
 
   const trendSeries = useMemo(() => {
@@ -79,7 +106,9 @@ export function AnalyticsCharts({ data, loading }) {
   const outcome = data?.outcomeDistribution || { completed: 0, active: 0, failed: 0, total: 0 };
   const weekdayPerformance = data?.weekdayPerformance || [];
   const categoryBreakdown = data?.categoryBreakdown || [];
+  const secondaryBreakdown = data?.secondaryBreakdown || [];
   const permanentList = data?.permanentTasksBreakdown || [];
+  const habitsList = data?.habitsBreakdown || [];
 
   // SVG Area/Line Graph geometry
   const chartW = 520;
@@ -98,7 +127,7 @@ export function AnalyticsCharts({ data, loading }) {
         trendSeries.length === 1
           ? padL + plotW / 2
           : padL + (idx / (trendSeries.length - 1)) * plotW;
-      const y = padT + plotH - (Math.max(0, Math.min(100, pt.score)) / 100) * plotH;
+      const y = padT + plotH - (Math.max(0, Math.min(100, pt.score || 0)) / 100) * plotH;
       return { ...pt, x, y, idx };
     });
   }, [trendSeries, plotW, plotH]);
@@ -116,10 +145,10 @@ export function AnalyticsCharts({ data, loading }) {
       ? linePoints[hoveredTrendIdx]
       : linePoints[linePoints.length - 1] || null;
 
-  // Bar Chart max scale
+  // Bar Chart scale
   const maxBarValue = useMemo(() => {
     const maxVal = trendSeries.reduce(
-      (m, d) => Math.max(m, d.tasksDone + d.habitsDone + d.tasksFailed),
+      (m, d) => Math.max(m, (d.primaryDone || 0) + (d.failed || 0)),
       0
     );
     return Math.max(4, maxVal);
@@ -143,7 +172,7 @@ export function AnalyticsCharts({ data, loading }) {
     );
   }, [weekdayPerformance]);
 
-  // Task Outcome Donut segments
+  // Donut Chart geometry
   const donutRadius = 46;
   const donutStroke = 14;
   const donutCirc = 2 * Math.PI * donutRadius;
@@ -156,44 +185,134 @@ export function AnalyticsCharts({ data, loading }) {
   const activeLen = activeFrac * donutCirc;
   const failedLen = failedFrac * donutCirc;
 
+  const donutLabels = isAdopt
+    ? {
+        title: 'Habit Target Progress',
+        centerLabel: 'Habits',
+        c1: 'Goal Reached',
+        c2: 'Active Streak',
+        c3: 'Needs Start',
+      }
+    : isLose
+    ? {
+        title: '14-Day Clean vs Slips',
+        centerLabel: 'Slots',
+        c1: 'Clean Days',
+        c2: 'Unlogged',
+        c3: 'Slips Logged',
+      }
+    : isSchedule
+    ? {
+        title: 'Schedule Status Split',
+        centerLabel: 'Blocks',
+        c1: 'Completed',
+        c2: 'Active / Planned',
+        c3: 'Failed',
+      }
+    : {
+        title: 'Task Status Distribution',
+        centerLabel: 'Tasks',
+        c1: 'Completed',
+        c2: 'Active / Queue',
+        c3: 'Failed',
+      };
+
+  const primaryBarLabel = isAdopt
+    ? 'Check-ins'
+    : isLose
+    ? 'Clean Days'
+    : isSchedule
+    ? 'Blocks Done'
+    : 'Tasks Done';
+  const failBarLabel = isLose ? 'Slips' : 'Failed';
+
+  if (loading && !data) {
+    return (
+      <div className="space-y-6" aria-label="Loading analytics">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((n) => (
+            <div key={n} className="rounded-2xl card-clean p-6 space-y-4">
+              <div className="h-3.5 w-28 rounded dt-skeleton" />
+              <div className="h-9 w-24 rounded-lg dt-skeleton" />
+              <div className="h-2 w-full rounded-full dt-skeleton" />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-6 rounded-2xl card-clean p-6 space-y-4">
+            <div className="h-4 w-44 rounded dt-skeleton" />
+            <div className="h-48 w-full rounded-xl dt-skeleton" />
+          </div>
+          <div className="lg:col-span-6 rounded-2xl card-clean p-6 space-y-4">
+            <div className="h-4 w-44 rounded dt-skeleton" />
+            <div className="h-48 w-full rounded-xl dt-skeleton" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={`space-y-5 transition-opacity ${loading ? 'opacity-70' : 'opacity-100'}`}>
-      {/* ROW 1: EXECUTIVE PERFORMANCE SCORECARDS */}
+    <div className={`space-y-6 dt-reveal transition-opacity ${loading ? 'opacity-65' : 'opacity-100'}`}>
+      {/* ROW 1: SCOPED EXECUTIVE SCORECARDS */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* 1. Overall Performance Score */}
-        <div className="rounded-2xl card-clean p-5 space-y-3.5">
+        {/* Card 1: Overall Scope Score */}
+        <div className="rounded-2xl card-clean p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <Award className="h-3.5 w-3.5 text-blue-600" />
-                Overall Performance
+                {isSchedule
+                  ? 'Schedule Score'
+                  : isAdopt
+                  ? 'Adopt Score'
+                  : isLose
+                  ? 'Clean Discipline'
+                  : 'Tasks Score'}
               </p>
-              <div className="mt-1.5 flex items-baseline gap-2">
+              <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono-code text-3xl font-bold text-slate-900">
                   {scores.overallPerformanceScore}
                 </span>
-                <span className="text-xs font-mono-code text-slate-400">/ 100</span>
-                <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono-code text-xs font-bold text-blue-700">
+                <span className="text-xs font-mono-code text-slate-500">/ 100</span>
+                <span className="font-mono-code text-xs font-bold text-blue-600">
                   {scores.grade}
                 </span>
               </div>
-              <p className="mt-0.5 text-[11px] font-medium text-blue-600">{scores.gradeLabel}</p>
             </div>
-            <MiniGauge value={scores.overallPerformanceScore} color="#2563eb" size={56} />
+            <MiniGauge value={scores.overallPerformanceScore} color="#2563eb" size={58} />
           </div>
 
-          {/* 4 Sub-score Micro Bars */}
           <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[10px]">
-            {[
-              { label: 'Success', val: scores.taskSuccessRatio },
-              { label: 'Permanent', val: scores.permanentTasksScore },
-              { label: 'Habits', val: scores.habitConsistencyScore },
-              { label: 'Focus', val: scores.focusTimeScore },
-            ].map((item) => (
+            {(isHabitScope
+              ? isLose
+                ? [
+                    { label: 'Consistency', val: scores.consistencyScore },
+                    { label: 'Clean Ratio', val: scores.cleanRatio },
+                    { label: 'Goal Avg', val: scores.avgTargetProgress },
+                    { label: 'Tracked', val: Math.min(100, scores.totalItems * 20), raw: `${scores.totalItems}` },
+                  ]
+                : [
+                    { label: '14d Rate', val: scores.consistencyScore },
+                    { label: 'Goal Avg', val: scores.avgTargetProgress },
+                  ]
+              : [
+                  { label: 'Success', val: scores.taskSuccessRatio },
+                  { label: isSchedule ? 'Adherence' : 'Recurring', val: scores.permanentTasksScore },
+                  { label: 'Focus', val: scores.focusTimeScore },
+                  {
+                    label: isSchedule ? 'Blocks' : 'Tasks',
+                    val: Math.min(100, scores.totalItems * 10),
+                    raw: `${scores.totalItems}`,
+                  },
+                ]
+            ).map((item) => (
               <div key={item.label} className="space-y-0.5">
                 <div className="flex justify-between text-slate-500">
                   <span>{item.label}</span>
-                  <span className="font-mono-code font-semibold text-slate-700">{item.val}%</span>
+                  <span className="font-mono-code font-semibold text-slate-700">
+                    {item.raw ?? `${item.val}%`}
+                  </span>
                 </div>
                 <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden">
                   <div
@@ -206,86 +325,182 @@ export function AnalyticsCharts({ data, loading }) {
           </div>
         </div>
 
-        {/* 2. Permanent Tasks Score */}
-        <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                <Repeat className="h-3.5 w-3.5 text-blue-600" />
-                Permanent Tasks Score
-              </p>
-              <p className="mt-1.5 font-mono-code text-3xl font-bold text-blue-600">
-                {scores.permanentTasksScore}%
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                {scores.permanentTasksCount} recurring{' '}
-                {scores.permanentTasksCount === 1 ? 'task' : 'tasks'} tracked
-              </p>
+        {/* Card 2: Recurring / Adherence / Check-ins */}
+        {isHabitScope ? (
+          <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                  {isAdopt ? (
+                    <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+                  ) : (
+                    <ShieldBan className="h-3.5 w-3.5 text-blue-600" />
+                  )}
+                  {isAdopt ? '14-Day Consistency' : 'Slip-Free Ratio'}
+                </p>
+                <p className="mt-1.5 font-mono-code text-3xl font-bold text-blue-600">
+                  {isAdopt ? scores.consistencyScore : scores.cleanRatio}%
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {scores.totalItems} {isAdopt ? 'adopt' : 'lose'}{' '}
+                  {scores.totalItems === 1 ? 'habit' : 'habits'} tracked
+                </p>
+              </div>
+              <MiniGauge
+                value={isAdopt ? scores.consistencyScore : scores.cleanRatio}
+                color="#2563eb"
+                size={56}
+              />
             </div>
-            <MiniGauge value={scores.permanentTasksScore} color="#2563eb" size={56} />
-          </div>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-            <span>14-day adherence</span>
-            <span className="font-mono-code font-semibold text-slate-800">
-              {scores.permanentCompletedTotal} / {scores.permanentExpectedTotal} runs
-            </span>
-          </div>
-        </div>
-
-        {/* 3. Habit Consistency Score */}
-        <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-                Habit Consistency
-              </p>
-              <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900">
-                {scores.habitConsistencyScore}%
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Best streak:{' '}
-                <strong className="font-mono-code text-blue-600">{scores.bestHabitStreak}d</strong>
-              </p>
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Last 14 days</span>
+              <span className="font-mono-code font-semibold text-slate-800">
+                {scores.checkins14d} {isAdopt ? 'check-ins' : 'clean'}
+                {isLose ? (
+                  <span className="text-rose-600"> · {scores.slips14d} slips</span>
+                ) : null}
+              </span>
             </div>
-            <MiniGauge value={scores.habitConsistencyScore} color="#0ea5e9" size={56} />
           </div>
+        ) : (
+          <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                  {isSchedule ? (
+                    <CalendarRange className="h-3.5 w-3.5 text-blue-600" />
+                  ) : (
+                    <Repeat className="h-3.5 w-3.5 text-blue-600" />
+                  )}
+                  {isSchedule ? 'Schedule Adherence' : 'Permanent Tasks Score'}
+                </p>
+                <p className="mt-1.5 font-mono-code text-3xl font-bold text-blue-600">
+                  {scores.permanentTasksScore}%
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {scores.permanentTasksCount}{' '}
+                  {isSchedule ? 'scheduled blocks' : 'recurring tasks'} tracked
+                </p>
+              </div>
+              <MiniGauge value={scores.permanentTasksScore} color="#2563eb" size={56} />
+            </div>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Last 14 days</span>
-            <span className="font-mono-code font-semibold text-slate-800">
-              {scores.habitCheckins14d} checked
-              {scores.habitSlips14d > 0 ? (
-                <span className="text-rose-600"> · {scores.habitSlips14d} slips</span>
-              ) : null}
-            </span>
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>14-day adherence</span>
+              <span className="font-mono-code font-semibold text-slate-800">
+                {scores.permanentCompletedTotal} / {scores.permanentExpectedTotal} runs
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* 4. Win Ratio & Active Streak */}
+        {/* Card 3: Focus Time OR Target Progress */}
+        {isHabitScope ? (
+          <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                  <Target className="h-3.5 w-3.5 text-blue-600" />
+                  Avg Target Goal Progress
+                </p>
+                <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900">
+                  {scores.avgTargetProgress}%
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  All-time:{' '}
+                  <strong className="font-mono-code text-blue-600">
+                    {scores.allTimeCheckins}
+                  </strong>{' '}
+                  {isAdopt ? 'completions' : 'clean days'}
+                </p>
+              </div>
+              <MiniGauge value={scores.avgTargetProgress} color="#2563eb" size={58} />
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>{isLose ? 'All-time slips' : 'Best habit streak'}</span>
+              <span
+                className={`font-mono-code font-semibold ${
+                  isLose && scores.allTimeSlips > 0 ? 'text-rose-600' : 'text-slate-800'
+                }`}
+              >
+                {isLose ? `${scores.allTimeSlips} slips` : `${scores.bestHabitStreak} days`}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-blue-600" />
+                  {isSchedule ? 'Scheduled Focus Time' : 'Focus Time Ratio'}
+                </p>
+                <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900">
+                  {scores.focusTimeScore}%
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Logged:{' '}
+                  <strong className="font-mono-code text-blue-600">
+                    {formatMins(scores.totalMinutesSpent)}
+                  </strong>
+                </p>
+              </div>
+              <MiniGauge value={scores.focusTimeScore} color="#2563eb" size={58} />
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Total planned goal</span>
+              <span className="font-mono-code font-semibold text-slate-800">
+                {formatMins(scores.totalMinutesTarget)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Card 4: Success Ratio & Active Streak */}
         <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
                 <Flame className="h-3.5 w-3.5 text-blue-600" />
-                Success Ratio &amp; Streak
+                {isHabitScope ? 'Best Habit Streak' : 'Success Ratio & Streak'}
               </p>
               <p className="mt-1.5 font-mono-code text-3xl font-bold text-emerald-600">
-                {scores.taskSuccessRatio}%
+                {isHabitScope ? `${scores.bestHabitStreak}d` : `${scores.taskSuccessRatio}%`}
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                <span className="font-mono-code font-semibold text-emerald-700">
-                  {scores.historicalTaskWins}
-                </span>{' '}
-                completed ·{' '}
-                <span className="font-mono-code font-semibold text-rose-600">
-                  {scores.historicalTaskFails}
-                </span>{' '}
-                failed
+                {isHabitScope ? (
+                  <>
+                    <span className="font-mono-code font-semibold text-emerald-700">
+                      {scores.currentStreakDays}d
+                    </span>{' '}
+                    active run ·{' '}
+                    <span className="font-mono-code font-semibold text-blue-700">
+                      {scores.bestStreakDays}d
+                    </span>{' '}
+                    14d peak
+                  </>
+                ) : (
+                  <>
+                    <span className="font-mono-code font-semibold text-emerald-700">
+                      {scores.historicalTaskWins}
+                    </span>{' '}
+                    completed ·{' '}
+                    <span className="font-mono-code font-semibold text-rose-600">
+                      {scores.historicalTaskFails}
+                    </span>{' '}
+                    failed
+                  </>
+                )}
               </p>
             </div>
-            <MiniGauge value={scores.taskSuccessRatio} color="#10b981" size={56} />
+            <MiniGauge
+              value={isHabitScope ? scores.consistencyScore : scores.taskSuccessRatio}
+              color="#10b981"
+              size={56}
+            />
           </div>
 
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
@@ -297,15 +512,20 @@ export function AnalyticsCharts({ data, loading }) {
         </div>
       </section>
 
-      {/* ROW 2: LINE/AREA PERFORMANCE GRAPH + GROUPED DAILY BAR CHART */}
+      {/* ROW 2: LINE/AREA TREND GRAPH + DAILY BAR CHART */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* LEFT: Performance & Consistency Area/Line Graph */}
         <div className="lg:col-span-6 rounded-2xl card-clean p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-blue-600" />
-                Performance Trend Graph
+                {isSchedule
+                  ? 'Schedule Adherence Trend'
+                  : isAdopt
+                  ? 'Adopt Consistency Trend'
+                  : isLose
+                  ? 'Clean Discipline Trend'
+                  : 'Tasks Performance Trend'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {activeTrendPoint ? (
@@ -314,9 +534,12 @@ export function AnalyticsCharts({ data, loading }) {
                     <span className="font-mono-code font-semibold text-blue-600">
                       {activeTrendPoint.score}% score
                     </span>{' '}
-                    · {activeTrendPoint.tasksDone} tasks · {activeTrendPoint.habitsDone} habits
-                    {activeTrendPoint.tasksFailed > 0 ? (
-                      <span className="text-rose-600"> · {activeTrendPoint.tasksFailed} failed</span>
+                    · {activeTrendPoint.primaryDone} {primaryBarLabel.toLowerCase()}
+                    {activeTrendPoint.failed > 0 ? (
+                      <span className="text-rose-600">
+                        {' '}
+                        · {activeTrendPoint.failed} {failBarLabel.toLowerCase()}
+                      </span>
                     ) : null}
                   </>
                 ) : (
@@ -354,13 +577,12 @@ export function AnalyticsCharts({ data, loading }) {
               aria-label="Daily performance trend line chart"
             >
               <defs>
-                <linearGradient id="devtrackerAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id={`areaFill-${scope}`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#2563eb" stopOpacity="0.24" />
                   <stop offset="100%" stopColor="#2563eb" stopOpacity="0.01" />
                 </linearGradient>
               </defs>
 
-              {/* Y-Axis Gridlines */}
               {[0, 25, 50, 75, 100].map((tick) => {
                 const y = padT + plotH - (tick / 100) * plotH;
                 return (
@@ -386,8 +608,7 @@ export function AnalyticsCharts({ data, loading }) {
                 );
               })}
 
-              {/* Area Fill + Trend Line */}
-              {areaPathStr ? <path d={areaPathStr} fill="url(#devtrackerAreaFill)" /> : null}
+              {areaPathStr ? <path d={areaPathStr} fill={`url(#areaFill-${scope})`} /> : null}
               {polylineStr ? (
                 <polyline
                   fill="none"
@@ -399,7 +620,6 @@ export function AnalyticsCharts({ data, loading }) {
                 />
               ) : null}
 
-              {/* Active Vertical Guide + Data Points */}
               {linePoints.map((pt, idx) => {
                 const isHovered = activeTrendPoint?.date === pt.date;
                 const showLabel =
@@ -422,14 +642,7 @@ export function AnalyticsCharts({ data, loading }) {
                       />
                     ) : null}
 
-                    {/* Invisible wide hover target */}
-                    <rect
-                      x={pt.x - 14}
-                      y={padT}
-                      width={28}
-                      height={plotH}
-                      fill="transparent"
-                    />
+                    <rect x={pt.x - 14} y={padT} width={28} height={plotH} fill="transparent" />
 
                     <circle
                       cx={pt.x}
@@ -459,13 +672,19 @@ export function AnalyticsCharts({ data, loading }) {
           </div>
         </div>
 
-        {/* RIGHT: Daily Activity Stacked Bar Chart */}
+        {/* RIGHT: Daily Bar Chart */}
         <div className="lg:col-span-6 rounded-2xl card-clean p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
                 <BarChart3 className="h-4 w-4 text-blue-600" />
-                Daily Completions vs Failed (Bar Chart)
+                {isAdopt
+                  ? 'Daily Adopt Check-ins (Bar Chart)'
+                  : isLose
+                  ? 'Daily Clean Days vs Slips'
+                  : isSchedule
+                  ? 'Daily Scheduled Blocks vs Failed'
+                  : 'Daily Tasks Completed vs Failed'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {activeBarDay ? (
@@ -473,26 +692,36 @@ export function AnalyticsCharts({ data, loading }) {
                     <strong className="text-slate-700">
                       {activeBarDay.weekday}, {activeBarDay.label}
                     </strong>
-                    : <span className="font-mono-code text-blue-700 font-semibold">{activeBarDay.tasksDone}</span> tasks ·{' '}
-                    <span className="font-mono-code text-sky-600 font-semibold">{activeBarDay.habitsDone}</span> habits ·{' '}
-                    <span className="font-mono-code text-rose-600 font-semibold">{activeBarDay.tasksFailed}</span> failed
+                    :{' '}
+                    <span className="font-mono-code text-blue-700 font-semibold">
+                      {activeBarDay.primaryDone}
+                    </span>{' '}
+                    {primaryBarLabel.toLowerCase()}
+                    {!isAdopt ? (
+                      <>
+                        {' · '}
+                        <span className="font-mono-code text-rose-600 font-semibold">
+                          {activeBarDay.failed}
+                        </span>{' '}
+                        {failBarLabel.toLowerCase()}
+                      </>
+                    ) : null}
                   </>
                 ) : (
-                  'Hover any bar to inspect daily breakdown'
+                  'Hover any bar to inspect daily records'
                 )}
               </p>
             </div>
 
             <div className="flex items-center gap-2.5 text-[10px] font-medium text-slate-500">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-blue-600" /> Tasks
+                <span className="h-2.5 w-2.5 rounded-xs bg-blue-600" /> {primaryBarLabel}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-sky-400" /> Habits
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" /> Failed
-              </span>
+              {!isAdopt ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" /> {failBarLabel}
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -501,11 +730,10 @@ export function AnalyticsCharts({ data, loading }) {
             onMouseLeave={() => setHoveredBarIdx(null)}
           >
             {trendSeries.map((day, idx) => {
-              const total = day.tasksDone + day.habitsDone + day.tasksFailed;
+              const total = (day.primaryDone || 0) + (day.failed || 0);
               const isSelected = activeBarDay?.date === day.date;
-              const tasksH = (day.tasksDone / maxBarValue) * 100;
-              const habitsH = (day.habitsDone / maxBarValue) * 100;
-              const failedH = (day.tasksFailed / maxBarValue) * 100;
+              const primaryH = ((day.primaryDone || 0) / maxBarValue) * 100;
+              const failedH = ((day.failed || 0) / maxBarValue) * 100;
 
               return (
                 <div
@@ -530,22 +758,16 @@ export function AnalyticsCharts({ data, loading }) {
                       isSelected ? 'ring-2 ring-blue-300 ring-offset-1' : ''
                     }`}
                   >
-                    {day.tasksFailed > 0 ? (
+                    {day.failed > 0 ? (
                       <div
                         className="w-full bg-rose-500 transition-all duration-300"
                         style={{ height: `${Math.max(6, failedH)}%` }}
                       />
                     ) : null}
-                    {day.habitsDone > 0 ? (
-                      <div
-                        className="w-full bg-sky-400 transition-all duration-300"
-                        style={{ height: `${Math.max(6, habitsH)}%` }}
-                      />
-                    ) : null}
-                    {day.tasksDone > 0 ? (
+                    {day.primaryDone > 0 ? (
                       <div
                         className="w-full bg-blue-600 transition-all duration-300"
-                        style={{ height: `${Math.max(6, tasksH)}%` }}
+                        style={{ height: `${Math.max(6, primaryH)}%` }}
                       />
                     ) : null}
                   </div>
@@ -564,14 +786,14 @@ export function AnalyticsCharts({ data, loading }) {
         </div>
       </section>
 
-      {/* ROW 3: DONUT CHART + CATEGORY PERFORMANCE BAR CHART + WEEKDAY PEAK BAR CHART */}
+      {/* ROW 3: DONUT + SECONDARY BREAKDOWN (TYPES / SCOPES / HABIT SUMMARY) + WEEKDAY RHYTHM */}
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
-        {/* 1. Task Status Donut Chart */}
+        {/* 1. Donut Chart */}
         <div className="lg:col-span-4 rounded-2xl card-clean p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <PieChart className="h-4 w-4 text-blue-600" />
-              Task Status Distribution
+              {donutLabels.title}
             </h3>
             <span className="font-mono-code text-[11px] text-slate-400">
               {outcome.total} total
@@ -630,26 +852,26 @@ export function AnalyticsCharts({ data, loading }) {
                 <p className="font-mono-code text-xl font-bold text-slate-900 leading-none">
                   {outcome.total}
                 </p>
-                <p className="text-[10px] text-slate-400 mt-0.5">Tasks</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">{donutLabels.centerLabel}</p>
               </div>
             </div>
 
             <div className="flex-1 space-y-2.5 text-xs">
               {[
                 {
-                  label: 'Completed',
+                  label: donutLabels.c1,
                   count: outcome.completed,
                   pct: Math.round(completedFrac * 100),
                   dot: 'bg-emerald-500',
                 },
                 {
-                  label: 'Active / Queue',
+                  label: donutLabels.c2,
                   count: outcome.active,
                   pct: Math.round(activeFrac * 100),
                   dot: 'bg-blue-600',
                 },
                 {
-                  label: 'Failed',
+                  label: donutLabels.c3,
                   count: outcome.failed,
                   pct: Math.round(failedFrac * 100),
                   dot: 'bg-rose-500',
@@ -669,45 +891,111 @@ export function AnalyticsCharts({ data, loading }) {
           </div>
         </div>
 
-        {/* 2. Category Performance Horizontal Bar Chart */}
+        {/* 2. Middle Card: Task Types / Schedule Scopes / Top Habit Streaks */}
         <div className="lg:col-span-4 rounded-2xl card-clean p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <Layers className="h-4 w-4 text-blue-600" />
-              Category Performance
+              {isSchedule
+                ? 'By Schedule Horizon'
+                : isHabitScope
+                ? isAdopt
+                  ? 'Top Adopt Habits'
+                  : 'Habit Resistance Rates'
+                : 'By Task Type & Category'}
             </h3>
-            <span className="text-[11px] text-slate-400">Win rate</span>
+            <span className="text-[11px] text-slate-400">
+              {isLose ? 'Clean rate' : 'Win rate'}
+            </span>
           </div>
 
-          {categoryBreakdown.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">No categories tracked yet.</p>
+          {isHabitScope ? (
+            habitsList.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                No {isAdopt ? 'adopt' : 'lose'} habits added yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {habitsList.slice(0, 5).map((h) => {
+                  const pct = isLose ? h.cleanRatio : h.consistency14d;
+                  return (
+                    <div key={h.id} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-semibold text-slate-800 truncate">{h.name}</span>
+                        <span className="font-mono-code text-[11px] text-slate-600 shrink-0">
+                          <strong className="text-blue-700">{pct}%</strong> · {h.streakDays}d
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            isLose && h.slip14 > 0 ? 'bg-rose-500' : 'bg-blue-600'
+                          }`}
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
           ) : (
             <div className="space-y-3">
-              {categoryBreakdown.map((cat) => (
-                <div key={cat.category} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-800">
-                      {cat.category}{' '}
-                      <span className="font-normal text-slate-400">({cat.totalTasks})</span>
-                    </span>
-                    <span className="font-mono-code text-[11px] text-slate-600">
-                      <strong className="text-blue-700">{cat.successRate}%</strong> ·{' '}
-                      {cat.historicalCompletions} done
-                    </span>
+              {secondaryBreakdown.every((s) => s.count === 0) ? (
+                <p className="text-xs text-slate-500 py-6 text-center">
+                  No {isSchedule ? 'schedules' : 'tasks'} recorded yet.
+                </p>
+              ) : (
+                secondaryBreakdown.map((item) => (
+                  <div key={item.key} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                        <span>{item.label}</span>
+                        <span className="font-normal text-slate-400">({item.count})</span>
+                        {Array.isArray(item.colors) && item.colors.length > 0 ? (
+                          <span className="inline-flex items-center gap-0.5 ml-1">
+                            {item.colors.map((c) => (
+                              <span
+                                key={c}
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: c }}
+                              />
+                            ))}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="font-mono-code text-[11px] text-slate-600">
+                        <strong className="text-blue-700">{item.successRate}%</strong>
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                        style={{ width: `${item.count > 0 ? Math.max(4, item.successRate) : 0}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-blue-600 transition-all duration-500"
-                      style={{ width: `${Math.max(4, cat.successRate)}%` }}
-                    />
-                  </div>
+                ))
+              )}
+
+              {categoryBreakdown.length > 0 ? (
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-1.5">
+                  {categoryBreakdown.slice(0, 5).map((cat) => (
+                    <span
+                      key={cat.category}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+                    >
+                      {cat.category}:{' '}
+                      <strong className="font-mono-code text-blue-700">{cat.successRate}%</strong>
+                    </span>
+                  ))}
                 </div>
-              ))}
+              ) : null}
             </div>
           )}
         </div>
 
-        {/* 3. Productivity by Weekday Bar Chart (Mon - Sun) */}
+        {/* 3. Weekday Rhythm */}
         <div className="md:col-span-2 lg:col-span-4 rounded-2xl card-clean p-5 space-y-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -715,8 +1003,8 @@ export function AnalyticsCharts({ data, loading }) {
               Weekday Rhythm
             </h3>
             {peakWeekday && peakWeekday.avgCompletions > 0 ? (
-              <span className="rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
-                Peak: {peakWeekday.label}
+              <span className="text-xs font-semibold text-blue-600">
+                Peak {peakWeekday.label}
               </span>
             ) : null}
           </div>
@@ -726,7 +1014,10 @@ export function AnalyticsCharts({ data, loading }) {
               const heightPct = Math.round(((wd.avgCompletions || 0) / maxWeekdayAvg) * 100);
               const isPeak = peakWeekday?.label === wd.label && wd.avgCompletions > 0;
               return (
-                <div key={wd.label} className="flex-1 h-full flex flex-col items-center justify-end gap-1.5">
+                <div
+                  key={wd.label}
+                  className="flex-1 h-full flex flex-col items-center justify-end gap-1.5"
+                >
                   <span className="font-mono-code text-[9px] text-slate-500 leading-none">
                     {wd.avgCompletions}
                   </span>
@@ -735,7 +1026,9 @@ export function AnalyticsCharts({ data, loading }) {
                       className={`w-full rounded-t-lg transition-all duration-500 ${
                         isPeak ? 'bg-blue-600' : 'bg-blue-300'
                       }`}
-                      style={{ height: `${wd.avgCompletions > 0 ? Math.max(10, heightPct) : 0}%` }}
+                      style={{
+                        height: `${wd.avgCompletions > 0 ? Math.max(10, heightPct) : 0}%`,
+                      }}
                     />
                   </div>
                   <span
@@ -751,81 +1044,200 @@ export function AnalyticsCharts({ data, loading }) {
           </div>
 
           <p className="text-[11px] text-slate-400">
-            Average daily task &amp; habit completions per day of week (last 14 days).
+            Average daily {primaryBarLabel.toLowerCase()} per day of week (last 14 days).
           </p>
         </div>
       </section>
 
-      {/* ROW 4: PERMANENT (RECURRING) TASKS SCORECARD BREAKDOWN */}
-      <section className="rounded-2xl card-clean p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
-              <Repeat className="h-4 w-4 text-blue-600" />
-              Permanent Tasks Consistency Breakdown
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Individual 14-day score for every recurring task (Daily, Hourly, Weekdays, Mon → Mon, Weekly).
-            </p>
+      {/* ROW 4: DETAILED PER-ITEM BREAKDOWN */}
+      {isHabitScope ? (
+        <section className="rounded-2xl card-clean p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                {isAdopt ? (
+                  <Sparkles className="h-4 w-4 text-blue-600" />
+                ) : (
+                  <ShieldBan className="h-4 w-4 text-blue-600" />
+                )}
+                {isAdopt ? 'Adopt Habits Scorecards' : 'Lose Habits Resistance Scorecards'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isAdopt
+                  ? 'Streaks, target progress, and 14-day consistency for every positive habit you are building.'
+                  : 'Clean streaks, slips logged, triggers, and replacements for every bad habit you are quitting.'}
+              </p>
+            </div>
+            <span className="font-mono-code text-xs font-bold text-blue-600">
+              {isAdopt ? `${scores.consistencyScore}%` : `${scores.cleanRatio}% clean`}
+            </span>
           </div>
-          <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 font-mono-code text-xs font-bold text-blue-700">
-            Overall Permanent Score: {scores.permanentTasksScore}%
-          </span>
-        </div>
 
-        {permanentList.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
-            No permanent (recurring) tasks yet. Enable a Daily, Hourly, Weekdays, Mon → Mon, or Weekly reminder on any task to track its permanent score here.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {permanentList.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{item.title}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                      <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-medium text-slate-600">
-                        {item.category}
-                      </span>
-                      <span className="rounded bg-blue-50 px-1.5 py-0.5 font-medium text-blue-700">
-                        {item.taskType === 'daily' || item.scheduleType === 'daily-anytime'
-                          ? 'Daily · Anytime'
-                          : formatReminderLabel(item.reminder)}
-                      </span>
-                      {item.streak > 0 ? (
-                        <span className="inline-flex items-center gap-0.5 font-mono-code font-semibold text-blue-600">
-                          <Flame className="h-3 w-3" /> {item.streak}d
+          {habitsList.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+              No {isAdopt ? 'Adopt' : 'Lose'} habits found yet. Add one in the{' '}
+              <strong>{isAdopt ? 'Adopt' : 'Lose'}</strong> tab to see full analytics here.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {habitsList.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 truncate">{item.name}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono-code font-semibold text-blue-700">
+                          {item.streakDays}d / {item.targetDays}d goal
                         </span>
+                        <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono-code text-slate-600">
+                          Best: {item.bestStreak}d
+                        </span>
+                        {isLose && item.totalSlips > 0 ? (
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono-code font-semibold text-rose-700">
+                            {item.totalSlips} slip{item.totalSlips === 1 ? '' : 's'}
+                          </span>
+                        ) : null}
+                      </div>
+                      {isLose && (item.trigger || item.replacement) ? (
+                        <p className="mt-1 text-[10px] text-slate-500 truncate">
+                          {item.trigger ? `Trigger: ${item.trigger}` : ''}
+                          {item.trigger && item.replacement ? ' → ' : ''}
+                          {item.replacement ? `Swap: ${item.replacement}` : ''}
+                        </p>
                       ) : null}
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="font-mono-code text-sm font-bold text-blue-700">
+                        {isLose ? item.cleanRatio : item.consistency14d}%
+                      </p>
+                      <p className="font-mono-code text-[10px] text-slate-400">
+                        {item.done14}/14d
+                      </p>
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <p className="font-mono-code text-base font-bold text-blue-700">{item.score}%</p>
-                    <p className="font-mono-code text-[10px] text-slate-500">
-                      {item.completedDays}/{item.expectedDays}d
-                      {item.failedDays > 0 ? (
-                        <span className="text-rose-600"> · {item.failedDays} fail</span>
-                      ) : null}
-                    </p>
+                  <div className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                      style={{ width: `${Math.max(4, item.progressPct)}%` }}
+                    />
                   </div>
                 </div>
-
-                <div className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-blue-600 transition-all duration-500"
-                    style={{ width: `${item.score}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="rounded-2xl card-clean p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                {isSchedule ? (
+                  <CalendarRange className="h-4 w-4 text-blue-600" />
+                ) : (
+                  <Repeat className="h-4 w-4 text-blue-600" />
+                )}
+                {isSchedule
+                  ? 'Scheduled Blocks Consistency Breakdown'
+                  : 'Permanent Tasks Consistency Breakdown'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isSchedule
+                  ? '14-day adherence score, color tag, and time slot for each item created in Create Schedule.'
+                  : 'Individual 14-day score for every recurring task (Daily, Hourly, Weekdays, Weekly, Custom).'}
+              </p>
+            </div>
+            <span className="font-mono-code text-xs font-bold text-blue-600">
+              {scores.permanentTasksScore}%
+            </span>
           </div>
-        )}
-      </section>
+
+          {permanentList.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+              {isSchedule
+                ? 'No schedule blocks created yet. Go to Tasks → Create Schedule to build your color-coded Daily, Weekly, Monthly, or Yearly schedule.'
+                : 'No recurring tasks yet. Create a Daily Routine Task or enable a recurring reminder on any task to track its permanent score here.'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {permanentList.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        {isSchedule ? (
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: item.scheduleColor || '#2563eb' }}
+                          />
+                        ) : null}
+                        <p className="text-xs font-semibold text-slate-900 truncate">
+                          {item.title}
+                        </p>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-medium text-slate-600">
+                          {item.category}
+                        </span>
+                        {isSchedule ? (
+                          <>
+                            <span className="rounded bg-blue-50 px-1.5 py-0.5 font-medium text-blue-700 capitalize">
+                              {item.scheduleScope}
+                            </span>
+                            {item.startTime ? (
+                              <span className="font-mono-code text-slate-500">
+                                {item.startTime}
+                                {item.endTime ? `–${item.endTime}` : ''}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 font-medium text-blue-700">
+                            {item.taskType === 'daily' || item.scheduleType === 'daily-anytime'
+                              ? 'Daily · Anytime'
+                              : formatReminderLabel(item.reminder)}
+                          </span>
+                        )}
+                        {item.streak > 0 ? (
+                          <span className="inline-flex items-center gap-0.5 font-mono-code font-semibold text-blue-600">
+                            <Flame className="h-3 w-3" /> {item.streak}d
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="font-mono-code text-sm font-bold text-blue-700">
+                        {item.score}%
+                      </p>
+                      <p className="font-mono-code text-[10px] text-slate-400">
+                        {item.completedDays}/{item.expectedDays} runs
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(4, item.score)}%`,
+                        backgroundColor: isSchedule ? item.scheduleColor || '#2563eb' : '#2563eb',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

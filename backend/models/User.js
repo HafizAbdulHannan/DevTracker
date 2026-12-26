@@ -45,6 +45,12 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    timezone: {
+      type: String,
+      default: 'Asia/Karachi',
+      trim: true,
+      maxlength: 64,
+    },
     pushSubscriptions: {
       type: [
         {

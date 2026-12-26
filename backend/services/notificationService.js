@@ -112,7 +112,12 @@ export async function sendReminderEmail({
   }
 
   const transporter = getTransporter();
-  const appUrl = String(process.env.CLIENT_URL || 'http://localhost:5173').trim();
+  const appUrl =
+    String(process.env.APP_URL || '').trim() ||
+    String(process.env.CLIENT_URL || 'http://localhost:5173')
+      .split(',')[0]
+      .trim() ||
+    'http://localhost:5173';
   const from =
     String(process.env.SMTP_FROM || '').trim() ||
     `DevTracker Reminders <${String(process.env.SMTP_USER).trim()}>`;

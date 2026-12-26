@@ -8,21 +8,28 @@ function formatMins(mins) {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-function ConsistencyRing({ pct, stroke = '#2563eb' }) {
+function ConsistencyRing({ pct, muted = false }) {
   const radius = 18;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (pct / 100) * circumference;
 
   return (
-    <div className="relative h-11 w-11 shrink-0" aria-hidden="true">
-      <svg viewBox="0 0 44 44" className="h-11 w-11 -rotate-90">
-        <circle cx="22" cy="22" r={radius} fill="none" stroke="#e2e8f0" strokeWidth="4" />
+    <div className="relative h-12 w-12 shrink-0" aria-hidden="true">
+      <svg viewBox="0 0 44 44" className="h-12 w-12 -rotate-90">
         <circle
           cx="22"
           cy="22"
           r={radius}
           fill="none"
-          stroke={stroke}
+          className="stroke-slate-200"
+          strokeWidth="4"
+        />
+        <circle
+          cx="22"
+          cy="22"
+          r={radius}
+          fill="none"
+          stroke={muted ? '#64748b' : '#2563eb'}
           strokeWidth="4"
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -34,7 +41,27 @@ function ConsistencyRing({ pct, stroke = '#2563eb' }) {
   );
 }
 
-export function StatsBar({ summary, isDashboard = false }) {
+export function StatsBar({ summary, isDashboard = false, loading = false }) {
+  if (loading) {
+    const count = isDashboard ? 5 : 4;
+    return (
+      <section
+        aria-label="Loading summary metrics"
+        className={`grid grid-cols-2 gap-4 ${
+          isDashboard ? 'md:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4'
+        }`}
+      >
+        {Array.from({ length: count }).map((_, idx) => (
+          <div key={idx} className="rounded-2xl card-clean p-5 space-y-3">
+            <div className="h-3 w-24 rounded dt-skeleton" />
+            <div className="h-8 w-20 rounded-lg dt-skeleton" />
+            <div className="h-1.5 w-full rounded-full dt-skeleton" />
+          </div>
+        ))}
+      </section>
+    );
+  }
+
   const score = Math.max(0, Math.min(100, Number(summary?.consistencyScore) || 0));
   const yesterdayScore = Math.max(0, Math.min(100, Number(summary?.yesterdayConsistency) || 0));
   const yesterdayDone = Number(summary?.yesterdayCompleted) || 0;
@@ -50,65 +77,55 @@ export function StatsBar({ summary, isDashboard = false }) {
   const taskPct = total > 0 ? Math.round((completed / total) * 100) : 0;
   const timePct = target > 0 ? Math.min(100, Math.round((spent / target) * 100)) : 0;
 
-  const scoreTone =
-    score >= 75 ? 'Strong pace' : score >= 45 ? 'Steady progress' : 'Room to push';
-
   return (
     <section
-      className={`grid grid-cols-2 gap-3.5 ${
+      className={`grid grid-cols-2 gap-4 ${
         isDashboard ? 'md:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4'
       }`}
     >
-      {/* Card 1: Today's Consistency (or Overall Consistency on Analytics) */}
-      <div className="rounded-2xl card-clean p-4 flex flex-col justify-between gap-2">
-        <p className="text-xs font-medium text-slate-500">
+      {/* Today's Consistency */}
+      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+        <p className="text-xs font-semibold text-slate-600">
           {isDashboard ? "Today's Consistency" : 'Consistency'}
         </p>
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-mono-code text-2xl font-bold text-blue-600 leading-none">
-              {score}%
-            </p>
-            <p className="mt-1.5 text-[11px] text-slate-500 truncate">{scoreTone}</p>
-          </div>
-          <ConsistencyRing pct={score} stroke="#2563eb" />
+          <p className="font-mono-code text-3xl font-bold text-blue-600 leading-none">{score}%</p>
+          <ConsistencyRing pct={score} />
         </div>
       </div>
 
-      {/* Card 2 (Dashboard only): Yesterday's Consistency */}
+      {/* Yesterday's Consistency (Dashboard only) */}
       {isDashboard ? (
-        <div className="rounded-2xl card-clean p-4 flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-slate-500">Yesterday&apos;s Consistency</p>
+        <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
+          <p className="text-xs font-semibold text-slate-600">Yesterday</p>
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-mono-code text-2xl font-bold text-slate-800 leading-none">
+              <p className="font-mono-code text-3xl font-bold text-slate-900 leading-none">
                 {yesterdayScore}%
               </p>
-              <p className="mt-1.5 text-[11px] font-mono-code text-slate-500 truncate">
+              <p className="mt-1.5 text-xs font-mono-code text-slate-500">
                 {yesterdayDone}/{yesterdayTotal} done
               </p>
             </div>
-            <ConsistencyRing pct={yesterdayScore} stroke="#64748b" />
+            <ConsistencyRing pct={yesterdayScore} muted />
           </div>
         </div>
       ) : null}
 
-      {/* Tasks Completed (Timer + Daily on Dashboard; All on Analytics) */}
-      <div className="rounded-2xl card-clean p-4 flex flex-col justify-between gap-2.5">
+      {/* Completed */}
+      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500">Tasks Completed</p>
-            <p className="mt-1 font-mono-code text-2xl font-bold text-slate-900 leading-none">
+          <div>
+            <p className="text-xs font-semibold text-slate-600">Completed</p>
+            <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900 leading-none">
               {completed}
-              <span className="text-sm font-medium text-slate-400"> / {total}</span>
+              <span className="text-base font-medium text-slate-500"> / {total}</span>
             </p>
           </div>
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shrink-0">
-            <CheckCircle2 className="h-4 w-4" />
-          </span>
+          <CheckCircle2 className="h-4.5 w-4.5 text-blue-600 shrink-0" />
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
             <div
               className="h-full rounded-full bg-blue-600 transition-all duration-300"
@@ -116,56 +133,50 @@ export function StatsBar({ summary, isDashboard = false }) {
             />
           </div>
           {failed > 0 ? (
-            <p className="text-[11px] font-mono-code text-rose-600">{failed} failed</p>
-          ) : isDashboard ? (
-            <p className="text-[11px] text-slate-400">Timer &amp; daily tasks</p>
+            <p className="text-xs font-mono-code text-rose-600">{failed} failed</p>
           ) : null}
         </div>
       </div>
 
-      {/* Time Logged */}
-      <div className="rounded-2xl card-clean p-4 flex flex-col justify-between gap-2.5">
+      {/* Focus Time */}
+      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500">Time Logged</p>
-            <p className="mt-1 font-mono-code text-2xl font-bold text-slate-900 leading-none">
+          <div>
+            <p className="text-xs font-semibold text-slate-600">Focus Time</p>
+            <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900 leading-none">
               {formatMins(spent)}
             </p>
           </div>
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shrink-0">
-            <Clock className="h-4 w-4" />
-          </span>
+          <Clock className="h-4.5 w-4.5 text-blue-600 shrink-0" />
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
             <div
-              className="h-full rounded-full bg-blue-500 transition-all duration-300"
+              className="h-full rounded-full bg-blue-600 transition-all duration-300"
               style={{ width: `${timePct}%` }}
             />
           </div>
-          <p className="text-[11px] font-mono-code text-slate-400 truncate">
-            Target {formatMins(target)} ({timePct}%)
+          <p className="text-xs font-mono-code text-slate-500">
+            Goal {formatMins(target)}
           </p>
         </div>
       </div>
 
-      {/* Active Reminders */}
-      <div className="rounded-2xl card-clean p-4 flex flex-col justify-between gap-2.5">
+      {/* Armed Reminders */}
+      <div className="rounded-2xl card-clean p-5 flex flex-col justify-between gap-3">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500">Active Reminders</p>
-            <p className="mt-1 font-mono-code text-2xl font-bold text-slate-900 leading-none">
+          <div>
+            <p className="text-xs font-semibold text-slate-600">Reminders</p>
+            <p className="mt-1.5 font-mono-code text-3xl font-bold text-slate-900 leading-none">
               {activeReminders}
             </p>
           </div>
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shrink-0">
-            <BellRing className="h-4 w-4" />
-          </span>
+          <BellRing className="h-4.5 w-4.5 text-blue-600 shrink-0" />
         </div>
 
-        <p className="text-[11px] text-slate-500 truncate">
-          {activeReminders > 0 ? "Today's rules live" : 'No active alerts'}
+        <p className="text-xs text-slate-500">
+          {activeReminders === 1 ? '1 active alert' : `${activeReminders} active alerts`}
         </p>
       </div>
     </section>

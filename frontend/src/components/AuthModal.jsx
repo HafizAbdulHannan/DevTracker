@@ -95,17 +95,21 @@ export function AuthModal({
 
     try {
       setSubmitting(true);
+      const browserTimezone =
+        Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone || 'Asia/Karachi';
       const data = isSignup
         ? await signupUser({
             name: name.trim(),
             email: email.trim(),
             password,
             role: role.trim() || 'Developer',
+            timezone: browserTimezone,
           })
         : await loginUser({
             email: email.trim(),
             password,
             reactivate,
+            timezone: browserTimezone,
           });
 
       setPassword('');

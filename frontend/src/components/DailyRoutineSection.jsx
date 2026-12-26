@@ -200,13 +200,11 @@ export function DailyRoutineSection({
                           <p className="text-xs font-semibold text-slate-900 group-hover:text-blue-600 transition-colors leading-snug">
                             {task.title}
                           </p>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                            <span className="rounded bg-blue-50 px-1.5 py-0.2 font-semibold text-blue-700">
-                              {task.category}
-                            </span>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span>{task.category}</span>
                             {streak > 0 ? (
                               <span className="inline-flex items-center gap-0.5 font-mono-code font-semibold text-blue-600">
-                                <Flame className="h-2.5 w-2.5" /> {streak}d
+                                <Flame className="h-3 w-3" /> {streak}d
                               </span>
                             ) : null}
                           </div>
@@ -359,9 +357,9 @@ export function DailyRoutineSection({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
-                Daily Routine Tasks
+                Daily Routine
               </h2>
-              <span className="rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono-code text-[10px] font-semibold text-blue-700">
+              <span className="font-mono-code text-xs font-semibold text-blue-600">
                 {doneTodayCount}/{dailyTasks.length} today
               </span>
             </div>

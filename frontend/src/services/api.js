@@ -173,14 +173,18 @@ export function deleteHabit(id) {
   });
 }
 
-// Calendar & Analytics API
-export function fetchCalendar(month) {
-  const query = month ? `?month=${encodeURIComponent(month)}` : '';
-  return request(`/calendar${query}`);
+// Calendar & Analytics API (scoped to tasks | schedule | adopt | lose)
+export function fetchCalendar(month, scope = 'all') {
+  const params = new URLSearchParams();
+  if (month) params.set('month', month);
+  if (scope) params.set('scope', scope);
+  const qs = params.toString();
+  return request(`/calendar${qs ? `?${qs}` : ''}`);
 }
 
-export function fetchAnalytics() {
-  return request('/analytics');
+export function fetchAnalytics(scope = 'tasks') {
+  const query = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+  return request(`/analytics${query}`);
 }
 
 // AI Companion Chat, Status & Gemini Studio TTS API
@@ -235,7 +239,12 @@ export function buildGeminiLiveWsUrl({ voice = 'Puck', lang = '' } = {}) {
   return `${proto}//${window.location.host}${API_BASE}/ai/live?${params.toString()}`;
 }
 
-// Random Quotes & Poetry API
+// Daily & Manual-Refresh Quotes & Poetry API
+export function fetchDailyQuote(dateISO = '') {
+  const query = dateISO ? `?date=${encodeURIComponent(dateISO)}` : '';
+  return request(`/quotes/daily${query}`);
+}
+
 export function fetchRandomQuote(excludeIds = []) {
   const query =
     Array.isArray(excludeIds) && excludeIds.length > 0
@@ -273,5 +282,24 @@ export function updateReminderPreferences(payload) {
 export function sendTestReminder() {
   return request('/reminders/test', {
     method: 'POST',
+  });
+}
+
+// Multi-Language Compiler & Sandbox API
+export function fetchCompilerLanguages() {
+  return request('/compiler/languages');
+}
+
+export function transformCompilerCode(payload) {
+  return request('/compiler/transform', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function runCompilerCode(payload) {
+  return request('/compiler/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }

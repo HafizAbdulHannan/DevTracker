@@ -7,7 +7,7 @@ export async function connectDB() {
 
   try {
     await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 3000,
+      serverSelectionTimeoutMS: 10000,
     });
     isMongoConnected = true;
     console.log(`[MongoDB] Connected successfully to ${mongoose.connection.host}`);

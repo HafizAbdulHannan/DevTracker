@@ -579,7 +579,10 @@ export function AccountModal({
                   {/* 3. Real Test Button */}
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-slate-500">
-                      Server checks all scheduled reminders every 30s automatically.
+                      Checks every 30s · Timezone:{' '}
+                      <strong className="text-slate-700">
+                        {reminderStatus?.timezone || user.timezone || 'Asia/Karachi'}
+                      </strong>
                     </span>
                     <button
                       type="button"

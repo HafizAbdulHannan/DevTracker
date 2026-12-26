@@ -2,6 +2,10 @@ import crypto from 'crypto';
 import Task from '../models/Task.js';
 import { getDbStatus } from '../config/db.js';
 import { getLocalTasks, setLocalTasks } from '../utils/localStore.js';
+import {
+  normalizeReminder,
+  VALID_TASK_TYPES,
+} from '../utils/reminderRules.js';
 
 export function formatLocalDateISO(date = new Date()) {
   const y = date.getFullYear();
@@ -10,16 +14,6 @@ export function formatLocalDateISO(date = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
-const VALID_REMINDER_TYPES = [
-  'once',
-  'daily',
-  'interval',
-  'weekly',
-  'weekdays',
-  'mon-to-mon',
-  'custom',
-];
-
 const VALID_STATUSES = ['active', 'completed', 'failed'];
 
 function getTaskStatus(task) {
@@ -27,45 +21,87 @@ function getTaskStatus(task) {
   return task?.completed ? 'completed' : 'active';
 }
 
-function normalizeReminder(input, fallback = {}) {
-  const src = input && typeof input === 'object' ? input : {};
-  const type = VALID_REMINDER_TYPES.includes(src.type)
-    ? src.type
-    : VALID_REMINDER_TYPES.includes(fallback.type)
-    ? fallback.type
+function normalizeTaskType(raw) {
+  return VALID_TASK_TYPES.includes(raw) ? raw : 'timed';
+}
+
+const VALID_SCHEDULE_SCOPES = ['daily', 'weekly', 'monthly', 'yearly'];
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function normalizeSchedule(input, fallback = {}, scheduledDateISO = '') {
+  const src = input && typeof input === 'object' ? input : null;
+  const fb = fallback && typeof fallback === 'object' ? fallback : {};
+
+  if (!src && !fb.isScheduled) {
+    return {
+      isScheduled: false,
+      scope: 'daily',
+      color: '',
+      startTime: '09:00',
+      endTime: '10:00',
+      endDate: '',
+      daysOfWeek: [],
+      dayOfMonth: 1,
+      monthOfYear: 1,
+      year: new Date().getFullYear(),
+    };
+  }
+
+  const s = src || fb;
+  const isScheduled = s.isScheduled !== undefined ? Boolean(s.isScheduled) : Boolean(fb.isScheduled);
+  const scope = VALID_SCHEDULE_SCOPES.includes(s.scope)
+    ? s.scope
+    : VALID_SCHEDULE_SCOPES.includes(fb.scope)
+    ? fb.scope
     : 'daily';
 
-  const time =
-    src.time !== undefined ? String(src.time || '').trim() : fallback.time || '09:00';
-  const intervalHours = Math.max(
-    1,
-    Math.min(24, Number(src.intervalHours ?? fallback.intervalHours ?? 2) || 2)
-  );
-  const daysOfWeek = Array.isArray(src.daysOfWeek)
-    ? [...new Set(src.daysOfWeek.map(Number).filter((n) => n >= 0 && n <= 6))].sort()
-    : Array.isArray(fallback.daysOfWeek)
-    ? fallback.daysOfWeek
-    : type === 'mon-to-mon'
-    ? [1]
-    : [1, 2, 3, 4, 5];
+  const rawColor = String(s.color ?? fb.color ?? '').trim();
+  const color = isScheduled
+    ? HEX_COLOR_RE.test(rawColor)
+      ? rawColor
+      : '#2563EB'
+    : '';
 
-  const enabled =
-    src.enabled !== undefined
-      ? Boolean(src.enabled)
-      : fallback.enabled !== undefined
-      ? Boolean(fallback.enabled)
-      : false;
+  const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  const rawStart = String(s.startTime ?? fb.startTime ?? '09:00').trim();
+  const startTime = hhmm.test(rawStart) ? rawStart : '09:00';
+  const rawEnd = String(s.endTime ?? fb.endTime ?? '10:00').trim();
+  const endTime = hhmm.test(rawEnd) ? rawEnd : '10:00';
 
-  const sound = src.sound !== undefined ? Boolean(src.sound) : fallback.sound ?? true;
+  const rawEndDate = String(s.endDate ?? fb.endDate ?? '').trim();
+  const endDate = /^\d{4}-\d{2}-\d{2}$/.test(rawEndDate) ? rawEndDate : '';
+
+  const daysOfWeek = Array.isArray(s.daysOfWeek)
+    ? [...new Set(s.daysOfWeek.map(Number).filter((n) => n >= 0 && n <= 6))].sort()
+    : Array.isArray(fb.daysOfWeek)
+    ? fb.daysOfWeek
+    : [];
+
+  const dateParts = /^\d{4}-\d{2}-\d{2}$/.test(scheduledDateISO)
+    ? scheduledDateISO.split('-').map(Number)
+    : [new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate()];
+
+  const dayOfMonth = Math.max(1, Math.min(31, Number(s.dayOfMonth ?? fb.dayOfMonth ?? dateParts[2]) || 1));
+  const monthOfYear = Math.max(1, Math.min(12, Number(s.monthOfYear ?? fb.monthOfYear ?? dateParts[1]) || 1));
+  const year = Math.max(2000, Math.min(2100, Number(s.year ?? fb.year ?? dateParts[0]) || new Date().getFullYear()));
 
   return {
-    enabled: enabled && (type === 'interval' || Boolean(time)),
-    type,
-    time: time || '09:00',
-    intervalHours,
-    daysOfWeek: daysOfWeek.length > 0 ? daysOfWeek : [1],
-    sound,
+    isScheduled,
+    scope,
+    color,
+    startTime,
+    endTime,
+    endDate,
+    daysOfWeek,
+    dayOfMonth,
+    monthOfYear,
+    year,
   };
+}
+
+function normalizeCategory(raw) {
+  const clean = String(raw || 'Coding').trim().slice(0, 40);
+  return clean || 'Coding';
 }
 
 export async function getAllTasksRaw(ownerId) {
@@ -74,7 +110,8 @@ export async function getAllTasksRaw(ownerId) {
     const docs = await Task.find({ userId: ownerId }).sort({ createdAt: -1 }).lean();
     return docs.map((d) => ({
       ...d,
-      taskType: d.taskType === 'daily' ? 'daily' : 'timed',
+      taskType: normalizeTaskType(d.taskType),
+      category: normalizeCategory(d.category),
       status: getTaskStatus(d),
     }));
   }
@@ -82,7 +119,8 @@ export async function getAllTasksRaw(ownerId) {
     .filter((t) => String(t.userId) === String(ownerId))
     .map((t) => ({
       ...t,
-      taskType: t.taskType === 'daily' ? 'daily' : 'timed',
+      taskType: normalizeTaskType(t.taskType),
+      category: normalizeCategory(t.category),
       status: getTaskStatus(t),
     }));
 }
@@ -152,15 +190,17 @@ export async function createTask(req, res, next) {
       reminder,
       reminderTime = '',
       reminderEnabled,
+      schedule,
     } = req.body;
 
     if (!title || !String(title).trim()) {
       return res.status(400).json({ message: 'Task title is required.' });
     }
 
-    const cleanType = taskType === 'daily' ? 'daily' : 'timed';
+    const cleanType = normalizeTaskType(taskType);
+    const cleanCategory = normalizeCategory(category);
     const cleanTarget =
-      cleanType === 'daily' ? 0 : Math.max(1, Math.min(600, Number(targetMinutes) || 30));
+      cleanType === 'timed' ? Math.max(1, Math.min(600, Number(targetMinutes) || 30)) : 0;
     const cleanDate =
       scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(String(scheduledDate))
         ? String(scheduledDate)
@@ -168,27 +208,28 @@ export async function createTask(req, res, next) {
 
     const normalizedReminder =
       cleanType === 'daily' && !reminder?.enabled && !reminderEnabled
-        ? {
-            enabled: false,
-            type: 'daily',
-            time: '20:00',
-            intervalHours: 2,
-            daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-            sound: true,
-          }
+        ? normalizeReminder({ enabled: false, type: 'daily', time: '20:00' }, {}, cleanDate)
         : normalizeReminder(
             reminder || {
               enabled:
-                reminderEnabled !== undefined ? Boolean(reminderEnabled) : Boolean(reminderTime),
+                cleanType === 'reminder'
+                  ? true
+                  : reminderEnabled !== undefined
+                  ? Boolean(reminderEnabled)
+                  : Boolean(reminderTime),
               type: 'daily',
               time: reminderTime || '09:00',
-            }
+            },
+            {},
+            cleanDate
           );
+
+    const normalizedSchedule = normalizeSchedule(schedule, {}, cleanDate);
 
     const payload = {
       userId: ownerId,
       title: String(title).trim().slice(0, 140),
-      category,
+      category: cleanCategory,
       taskType: cleanType,
       priority: ['low', 'medium', 'high'].includes(priority) ? priority : 'medium',
       scheduledDate: cleanDate,
@@ -201,6 +242,7 @@ export async function createTask(req, res, next) {
       reminder: normalizedReminder,
       reminderTime: normalizedReminder.time,
       reminderEnabled: normalizedReminder.enabled,
+      schedule: normalizedSchedule,
     };
 
     if (getDbStatus() === 'mongodb') {
@@ -362,6 +404,7 @@ export async function updateTask(req, res, next) {
       reminder,
       reminderTime,
       reminderEnabled,
+      schedule,
     } = req.body;
 
     const today = formatLocalDateISO();
@@ -371,8 +414,8 @@ export async function updateTask(req, res, next) {
       if (!existing) return res.status(404).json({ message: 'Task not found.' });
 
       if (title !== undefined) existing.title = String(title).trim().slice(0, 140);
-      if (category !== undefined) existing.category = category;
-      if (taskType !== undefined && ['timed', 'daily'].includes(taskType)) {
+      if (category !== undefined) existing.category = normalizeCategory(category);
+      if (taskType !== undefined && VALID_TASK_TYPES.includes(taskType)) {
         existing.taskType = taskType;
       }
       if (priority !== undefined && ['low', 'medium', 'high'].includes(priority)) {
@@ -383,7 +426,7 @@ export async function updateTask(req, res, next) {
       }
       if (targetMinutes !== undefined) {
         existing.targetMinutes =
-          existing.taskType === 'daily' ? 0 : Math.max(1, Number(targetMinutes) || 30);
+          existing.taskType === 'timed' ? Math.max(1, Number(targetMinutes) || 30) : 0;
       }
       if (spentMinutes !== undefined) existing.spentMinutes = Math.max(0, Number(spentMinutes) || 0);
       if (addMinutes !== undefined) {
@@ -416,11 +459,18 @@ export async function updateTask(req, res, next) {
             ...(reminderTime !== undefined ? { time: reminderTime } : {}),
             ...(reminderEnabled !== undefined ? { enabled: reminderEnabled } : {}),
           },
-          existing.reminder || {}
+          existing.reminder || {},
+          existing.scheduledDate || today
         );
         existing.reminder = nextRem;
         existing.reminderTime = nextRem.time;
         existing.reminderEnabled = nextRem.enabled;
+        existing.markModified('reminder');
+      }
+
+      if (schedule !== undefined) {
+        existing.schedule = normalizeSchedule(schedule, existing.schedule || {}, existing.scheduledDate || today);
+        existing.markModified('schedule');
       }
 
       const saved = await existing.save();
@@ -433,9 +483,9 @@ export async function updateTask(req, res, next) {
 
     const current = tasks[idx];
     const nextType =
-      taskType !== undefined && ['timed', 'daily'].includes(taskType)
+      taskType !== undefined && VALID_TASK_TYPES.includes(taskType)
         ? taskType
-        : current.taskType || 'timed';
+        : normalizeTaskType(current.taskType);
 
     const nextSpent =
       addMinutes !== undefined
@@ -468,14 +518,20 @@ export async function updateTask(req, res, next) {
               ...(reminderTime !== undefined ? { time: reminderTime } : {}),
               ...(reminderEnabled !== undefined ? { enabled: reminderEnabled } : {}),
             },
-            current.reminder || {}
+            current.reminder || {},
+            current.scheduledDate || today
           )
         : current.reminder;
+
+    const nextSchedule =
+      schedule !== undefined
+        ? normalizeSchedule(schedule, current.schedule || {}, current.scheduledDate || today)
+        : current.schedule;
 
     const updated = {
       ...current,
       title: title !== undefined ? String(title).trim().slice(0, 140) : current.title,
-      category: category !== undefined ? category : current.category,
+      category: category !== undefined ? normalizeCategory(category) : current.category,
       taskType: nextType,
       priority:
         priority !== undefined && ['low', 'medium', 'high'].includes(priority)
@@ -487,9 +543,9 @@ export async function updateTask(req, res, next) {
           : current.scheduledDate,
       targetMinutes:
         targetMinutes !== undefined
-          ? nextType === 'daily'
-            ? 0
-            : Math.max(1, Number(targetMinutes) || 30)
+          ? nextType === 'timed'
+            ? Math.max(1, Number(targetMinutes) || 30)
+            : 0
           : current.targetMinutes,
       status: nextState.status,
       completed: nextState.completed,
@@ -499,6 +555,7 @@ export async function updateTask(req, res, next) {
       reminder: nextRem,
       reminderTime: nextRem.time,
       reminderEnabled: nextRem.enabled,
+      schedule: nextSchedule,
       updatedAt: new Date().toISOString(),
     };
 

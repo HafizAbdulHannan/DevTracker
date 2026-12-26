@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  CalendarRange,
   CheckCircle2,
   ListChecks,
+  PlusSquare,
   RefreshCw,
   Search,
   X,
@@ -22,6 +24,7 @@ import {
   setStoredToken,
   setUnauthorizedHandler,
   toggleHabitCheckin,
+  updateReminderPreferences,
   updateTask,
 } from './services/api.js';
 import { Navbar } from './components/Navbar.jsx';
@@ -33,6 +36,9 @@ import { HabitSection } from './components/HabitSection.jsx';
 import { AnalyticsView } from './components/AnalyticsView.jsx';
 import { DailyRoutineSection } from './components/DailyRoutineSection.jsx';
 import { DailyTaskHistoryModal } from './components/DailyTaskHistoryModal.jsx';
+import { DeleteTaskModal } from './components/DeleteTaskModal.jsx';
+import { ScheduleWorkspace } from './components/ScheduleWorkspace.jsx';
+import { CompilerWorkspace } from './components/CompilerWorkspace.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
 import { AccountModal } from './components/AccountModal.jsx';
 import { Footer } from './components/Footer.jsx';
@@ -53,27 +59,27 @@ import {
 const SECTION_META = {
   dashboard: {
     title: 'Dashboard',
-    subtitle: 'Stay consistent — track your daily focus and routines in one clean workspace.',
+    subtitle: "Today's focus queue, daily routine grid, and live AI companion.",
   },
   tasks: {
-    title: 'All Tasks & Schedules',
-    subtitle:
-      'Browse active, completed, failed, and scheduled tasks with priorities and advanced recurring reminders.',
+    title: 'Tasks & Schedules',
+    subtitle: 'Create single tasks, custom reminders, or color-coded timetables.',
   },
   analytics: {
-    title: 'Analytics & Daily Records',
-    subtitle:
-      'Review all-time task totals above, then select any date on the calendar to inspect Tasks Completed, Success Ratio, Failed Tasks, and Habit records.',
+    title: 'Analytics',
+    subtitle: 'Scores, 14-day trends, and date-by-date records across four views.',
   },
   adopt: {
-    title: 'Adopt Positive Habits',
-    subtitle:
-      'Build lasting routines with daily check-ins, streak targets, and 7-day & monthly calendar tracking.',
+    title: 'Adopt Habits',
+    subtitle: 'Check in daily and track streaks toward your target goal.',
   },
   lose: {
-    title: 'Lose Bad Habits',
-    subtitle:
-      'Log clean days, map your triggers to healthy replacements, and keep honest streak progress.',
+    title: 'Lose Habits',
+    subtitle: 'Log clean days, map triggers to replacements, and keep streaks honest.',
+  },
+  compiler: {
+    title: 'Code Compiler',
+    subtitle: 'Run code across 38 languages with instant previews for React, Angular, Vue, and Web.',
   },
 };
 
@@ -113,6 +119,9 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState('login');
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [historyTaskId, setHistoryTaskId] = useState(null);
+  const [pendingDeleteTaskId, setPendingDeleteTaskId] = useState(null);
+  const [deletingTask, setDeletingTask] = useState(false);
+  const [tasksMode, setTasksMode] = useState('tasks'); // 'tasks' (Create Tasks) | 'schedule' (Create Schedule)
   const [statusNotice, setStatusNotice] = useState('');
 
   const [tasks, setTasks] = useState([]);
@@ -214,6 +223,10 @@ export default function App() {
           if (mounted && res?.user) {
             setUser(res.user);
             setAuthChecked(true);
+            const localTz = Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
+            if (localTz && res.user.timezone !== localTz) {
+              void updateReminderPreferences({ timezone: localTz }).catch(() => {});
+            }
             void syncBackgroundPushIfGranted();
             await loadAll();
             return;
@@ -336,6 +349,7 @@ export default function App() {
   };
 
   const handleOpenTasksTab = (targetFilter = 'all') => {
+    setTasksMode('tasks');
     setFilter(targetFilter);
     setSection('tasks');
   };
@@ -497,18 +511,33 @@ export default function App() {
     setActiveTimer({ taskId, elapsedSeconds: 0 });
   };
 
-  const handleDeleteTask = async (taskId) => {
+  const handleDeleteTask = (taskId) => {
+    setPendingDeleteTaskId(taskId);
+  };
+
+  const handleConfirmDeleteTask = async () => {
+    const taskId = pendingDeleteTaskId;
+    if (!taskId) return;
+
     if (activeTimerRef.current?.taskId === taskId) {
       setActiveTimer(null);
     }
     if (dueAlert?.task?._id === taskId) {
       setDueAlert(null);
     }
+    if (historyTaskId === taskId) {
+      setHistoryTaskId(null);
+    }
+
     try {
+      setDeletingTask(true);
       await deleteTask(taskId);
+      setPendingDeleteTaskId(null);
       await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setDeletingTask(false);
     }
   };
 
@@ -652,6 +681,18 @@ export default function App() {
     };
   }, [todayTasksAll, dailyTasksList, tasks, todayISO, yesterdayISO, activeTimer]);
 
+  const timedTasksCount = useMemo(
+    () => tasks.filter((t) => !t.taskType || t.taskType === 'timed').length,
+    [tasks]
+  );
+  const reminderTypeTasksCount = useMemo(
+    () => tasks.filter((t) => t.taskType === 'reminder').length,
+    [tasks]
+  );
+  const simpleTasksCount = useMemo(
+    () => tasks.filter((t) => t.taskType === 'task').length,
+    [tasks]
+  );
   const activeTasksCount = useMemo(
     () => tasks.filter((t) => t.taskType !== 'daily' && getTaskStatus(t) === 'active').length,
     [tasks]
@@ -670,6 +711,10 @@ export default function App() {
       tasks.filter((t) => getTaskStatus(t) === 'active' && getNormalizedReminder(t).enabled).length,
     [tasks]
   );
+  const existingCategories = useMemo(
+    () => [...new Set(tasks.map((t) => t.category).filter(Boolean))],
+    [tasks]
+  );
 
   const visibleTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -677,14 +722,18 @@ export default function App() {
       const st = getTaskStatus(t);
       const rem = getNormalizedReminder(t);
       const isDaily = t.taskType === 'daily';
+      const isTimed = !t.taskType || t.taskType === 'timed';
+      if (filter === 'timed' && !isTimed) return false;
       if (filter === 'daily' && !isDaily) return false;
+      if (filter === 'reminder' && t.taskType !== 'reminder') return false;
+      if (filter === 'task' && t.taskType !== 'task') return false;
       if (filter === 'active' && (isDaily || st !== 'active')) return false;
       if (filter === 'completed' && (isDaily || st !== 'completed')) return false;
       if (filter === 'failed' && (isDaily || st !== 'failed')) return false;
       if (filter === 'reminders' && !(rem.enabled && st === 'active')) return false;
       if (filter === 'all' && isDaily) return false;
       if (priorityFilter !== 'all' && (t.priority || 'medium') !== priorityFilter) return false;
-      if (q && !`${t.title} ${t.category} ${t.priority || ''} ${st}`.toLowerCase().includes(q)) {
+      if (q && !`${t.title} ${t.category} ${t.priority || ''} ${t.taskType || ''} ${st}`.toLowerCase().includes(q)) {
         return false;
       }
       return true;
@@ -694,6 +743,11 @@ export default function App() {
   const historyTask = useMemo(
     () => (historyTaskId ? tasks.find((t) => t._id === historyTaskId) || null : null),
     [historyTaskId, tasks]
+  );
+
+  const pendingDeleteTask = useMemo(
+    () => (pendingDeleteTaskId ? tasks.find((t) => t._id === pendingDeleteTaskId) || null : null),
+    [pendingDeleteTaskId, tasks]
   );
 
   const adoptCount = useMemo(() => habits.filter((h) => h.mode === 'adopt').length, [habits]);
@@ -739,14 +793,14 @@ export default function App() {
           onLogout={handleLogout}
         />
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 sm:py-12 space-y-8">
         {/* Contextual Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900">
               {pageMeta.title}
             </h1>
-            <p className="text-sm text-slate-500 max-w-2xl">{pageMeta.subtitle}</p>
+            <p className="text-sm sm:text-[15px] text-slate-500 max-w-2xl">{pageMeta.subtitle}</p>
           </div>
 
           {section === 'tasks' ? (
@@ -852,11 +906,12 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* Summary KPI Cards: Today's Timer + Daily on Dashboard (with Yesterday's Consistency); All on Analytics & Habits; Hidden in Tasks */}
+        {/* Summary KPI Cards: Today's Timer + Daily on Dashboard; Shown on Adopt/Lose; Hidden on Tasks, Analytics (4-tab scorecards), & Compiler */}
         {section === 'dashboard' ? (
-          <StatsBar summary={todaySummary} isDashboard />
-        ) : section !== 'tasks' ? (
+          <StatsBar summary={todaySummary} isDashboard loading={loading} />
+        ) : section !== 'tasks' && section !== 'analytics' && section !== 'compiler' ? (
           <StatsBar
+            loading={loading}
             summary={{
               ...summary,
               activeReminders: activeRemindersCount,
@@ -901,111 +956,168 @@ export default function App() {
           />
         ) : null}
 
-        {/* VIEW 1: ALL TASKS (ACTIVE, COMPLETED, FAILED, REMINDERS) */}
+        {/* VIEW 1: TASKS TAB -> Top Switcher: Create Tasks | Create Schedule */}
         {section === 'tasks' ? (
           <div className="space-y-5">
-            <TaskForm onAddTask={handleAddTask} submitting={submitting} />
+            {/* Primary 2-Option Mode Switcher: Create Tasks | Create Schedule */}
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs max-w-md">
+              <button
+                type="button"
+                onClick={() => setTasksMode('tasks')}
+                className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+                  tasksMode === 'tasks'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <PlusSquare className="h-4 w-4" />
+                <span>Create Tasks</span>
+              </button>
 
-            {/* Clean Filter & Search Toolbar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 self-start">
-                {[
-                  { id: 'all', label: `Timed (${tasks.length - dailyTasksCount})` },
-                  { id: 'daily', label: `Daily (${dailyTasksCount})` },
-                  { id: 'active', label: `Active (${activeTasksCount})` },
-                  { id: 'completed', label: `Completed (${completedTasksCount})` },
-                  { id: 'failed', label: `Failed (${failedTasksCount})`, danger: true },
-                  { id: 'reminders', label: `Reminders (${activeRemindersCount})` },
-                ].map((tab) => {
-                  const isActive = filter === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setFilter(tab.id)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
-                        isActive
-                          ? tab.danger
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-blue-600 text-white'
-                          : tab.danger && failedTasksCount > 0
-                          ? 'text-rose-600 hover:bg-rose-50'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <select
-                  value={priorityFilter}
-                  onChange={(e) => setPriorityFilter(e.target.value)}
-                  aria-label="Filter by priority"
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
-                >
-                  <option value="all">All Priorities</option>
-                  <option value="high">High Priority</option>
-                  <option value="medium">Medium Priority</option>
-                  <option value="low">Low Priority</option>
-                </select>
-
-                <div className="relative flex-1 sm:w-56">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search tasks..."
-                    className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => setTasksMode('schedule')}
+                className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+                  tasksMode === 'schedule'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <CalendarRange className="h-4 w-4" />
+                <span>Create Schedule</span>
+              </button>
             </div>
 
-            {loading ? (
-              <div className="rounded-2xl card-clean p-12 text-center text-sm text-slate-500">
-                Loading your tasks...
-              </div>
-            ) : filter === 'daily' ? (
-              <DailyRoutineSection
-                dailyTasks={visibleTasks}
-                onSetDateStatus={handleSetTaskDateStatus}
-                onInspectHistory={(task) => setHistoryTaskId(task._id)}
+            {tasksMode === 'schedule' ? (
+              <ScheduleWorkspace
+                tasks={tasks}
+                submitting={submitting}
+                existingCategories={existingCategories}
+                onAddTask={handleAddTask}
+                onToggleComplete={handleToggleComplete}
                 onDelete={handleDeleteTask}
               />
-            ) : visibleTasks.length === 0 ? (
-              <div className="rounded-2xl card-clean p-12 text-center text-sm text-slate-500">
-                {filter === 'failed'
-                  ? 'No failed tasks. Keep up the consistency!'
-                  : filter === 'completed'
-                  ? 'No completed tasks yet. Finish a task on the Dashboard to see it here.'
-                  : 'No tasks match this filter. Add a task above or clear your search.'}
-              </div>
             ) : (
-              <section className="space-y-3">
-                {visibleTasks.map((task) => {
-                  const running = activeTimer?.taskId === task._id;
-                  return (
-                    <TaskItem
-                      key={task._id}
-                      task={task}
-                      isRunning={running}
-                      elapsedSeconds={running ? activeTimer.elapsedSeconds : 0}
-                      onToggleComplete={handleToggleComplete}
-                      onMarkFailed={handleMarkFailed}
-                      onRestoreTask={handleRestoreTask}
-                      onAddMinutes={handleAddMinutes}
-                      onUpdateReminder={handleUpdateReminder}
-                      onStartTimer={handleStartTimer}
-                      onStopTimer={handleStopTimer}
-                      onDelete={handleDeleteTask}
-                    />
-                  );
-                })}
-              </section>
+              <>
+                <TaskForm
+                  onAddTask={handleAddTask}
+                  submitting={submitting}
+                  existingCategories={existingCategories}
+                />
+
+                {/* Clean Filter & Search Toolbar */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 self-start">
+                    {[
+                      { id: 'all', label: `All (${tasks.length - dailyTasksCount})` },
+                      { id: 'timed', label: `Timer (${timedTasksCount})` },
+                      { id: 'daily', label: `Daily (${dailyTasksCount})` },
+                      { id: 'reminder', label: `Reminder Tasks (${reminderTypeTasksCount})` },
+                      { id: 'task', label: `Tasks (${simpleTasksCount})` },
+                      { id: 'active', label: `Active (${activeTasksCount})` },
+                      { id: 'completed', label: `Completed (${completedTasksCount})` },
+                      { id: 'failed', label: `Failed (${failedTasksCount})`, danger: true },
+                      { id: 'reminders', label: `Armed (${activeRemindersCount})` },
+                    ].map((tab) => {
+                      const isActive = filter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setFilter(tab.id)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                            isActive
+                              ? tab.danger
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-blue-600 text-white'
+                              : tab.danger && failedTasksCount > 0
+                              ? 'text-rose-600 hover:bg-rose-50'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <select
+                      value={priorityFilter}
+                      onChange={(e) => setPriorityFilter(e.target.value)}
+                      aria-label="Filter by priority"
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="all">All Priorities</option>
+                      <option value="high">High Priority</option>
+                      <option value="medium">Medium Priority</option>
+                      <option value="low">Low Priority</option>
+                    </select>
+
+                    <div className="relative flex-1 sm:w-56">
+                      <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search tasks..."
+                        className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {loading ? (
+                  <div className="space-y-3" aria-label="Loading tasks">
+                    {[0, 1, 2].map((n) => (
+                      <div key={n} className="rounded-2xl card-clean p-5 space-y-3">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="h-4 w-56 rounded dt-skeleton" />
+                          <div className="h-7 w-24 rounded-lg dt-skeleton" />
+                        </div>
+                        <div className="h-2 w-full rounded-full dt-skeleton" />
+                      </div>
+                    ))}
+                  </div>
+                ) : filter === 'daily' ? (
+                  <DailyRoutineSection
+                    dailyTasks={visibleTasks}
+                    onSetDateStatus={handleSetTaskDateStatus}
+                    onInspectHistory={(task) => setHistoryTaskId(task._id)}
+                    onDelete={handleDeleteTask}
+                  />
+                ) : visibleTasks.length === 0 ? (
+                  <div className="rounded-2xl card-clean p-12 text-center text-sm text-slate-500">
+                    {filter === 'failed'
+                      ? 'No failed tasks. Keep up the consistency!'
+                      : filter === 'completed'
+                      ? 'No completed tasks yet. Finish a task on the Dashboard to see it here.'
+                      : 'No tasks match this filter. Add a task above or clear your search.'}
+                  </div>
+                ) : (
+                  <section className="space-y-3">
+                    {visibleTasks.map((task) => {
+                      const running = activeTimer?.taskId === task._id;
+                      return (
+                        <TaskItem
+                          key={task._id}
+                          task={task}
+                          isRunning={running}
+                          elapsedSeconds={running ? activeTimer.elapsedSeconds : 0}
+                          onToggleComplete={handleToggleComplete}
+                          onMarkFailed={handleMarkFailed}
+                          onRestoreTask={handleRestoreTask}
+                          onAddMinutes={handleAddMinutes}
+                          onUpdateReminder={handleUpdateReminder}
+                          onStartTimer={handleStartTimer}
+                          onStopTimer={handleStopTimer}
+                          onDelete={handleDeleteTask}
+                        />
+                      );
+                    })}
+                  </section>
+                )}
+              </>
             )}
           </div>
         ) : null}
@@ -1026,6 +1138,7 @@ export default function App() {
           <HabitSection
             mode={section}
             habits={habits}
+            loading={loading}
             submitting={submitting}
             onAddHabit={handleAddHabit}
             onToggleCheckin={handleToggleHabitCheckin}
@@ -1033,6 +1146,9 @@ export default function App() {
             onDeleteHabit={handleDeleteHabit}
           />
         ) : null}
+
+        {/* VIEW 5: MULTI-LANGUAGE CODE COMPILER & LIVE SANDBOX */}
+        {section === 'compiler' ? <CompilerWorkspace /> : null}
       </main>
 
       <Footer />
@@ -1066,6 +1182,14 @@ export default function App() {
         task={historyTask}
         onClose={() => setHistoryTaskId(null)}
         onSetDateStatus={handleSetTaskDateStatus}
+      />
+
+      {/* Delete Task Analytics Warning Confirmation Modal (Yes / No) */}
+      <DeleteTaskModal
+        task={pendingDeleteTask}
+        deleting={deletingTask}
+        onCancel={() => setPendingDeleteTaskId(null)}
+        onConfirm={handleConfirmDeleteTask}
       />
 
       {/* Profile, Password, Deactivate & Delete Account Modal */}

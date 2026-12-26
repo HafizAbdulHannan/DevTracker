@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   ChevronDown,
+  Code2,
   LayoutDashboard,
   ListChecks,
   LogIn,
@@ -70,6 +71,7 @@ export function Navbar({
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'adopt', label: 'Adopt', count: counts?.adopt ?? 0, icon: Sparkles },
     { id: 'lose', label: 'Lose', count: counts?.lose ?? 0, icon: ShieldBan },
+    { id: 'compiler', label: 'Compiler', icon: Code2 },
   ];
 
   const isDark = theme === 'dark';
@@ -137,10 +139,10 @@ export function Navbar({
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{item.label}</span>
-                {item.count !== undefined ? (
+                {item.count > 0 ? (
                   <span
                     className={`rounded-md px-1.5 py-0.5 font-mono-code text-[10px] leading-none ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'
+                      active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
                     }`}
                   >
                     {item.count}
@@ -176,7 +178,7 @@ export function Navbar({
           >
             {isDark ? (
               <>
-                <Sun className="h-3.5 w-3.5 text-amber-400" />
+                <Sun className="h-3.5 w-3.5 text-blue-400" />
                 <span className="hidden sm:inline">Light</span>
               </>
             ) : (
@@ -313,7 +315,7 @@ export function Navbar({
 
       {/* Tablet / Mobile Navigation Strip */}
       <div className="lg:hidden border-t border-slate-100 bg-slate-50/80 px-3 py-2">
-        <div className="grid grid-cols-5 gap-1">
+        <div className="grid grid-cols-6 gap-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;

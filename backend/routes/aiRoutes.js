@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { formatLocalDateISO, getAllTasksRaw } from '../controllers/taskController.js';
 import { getAllHabitsRaw } from '../controllers/habitController.js';
+import { taskAppliesToDayBackend } from '../utils/reminderRules.js';
 
 const router = Router();
 
@@ -34,24 +35,8 @@ function getTaskStatus(task) {
   return 'active';
 }
 
-function taskAppliesToDay(task, isoDate, weekday) {
-  if (task.taskType === 'daily') {
-    const createdISO = task.createdAt ? String(task.createdAt).slice(0, 10) : '';
-    return !createdISO || isoDate >= createdISO || (task.completedDates || []).includes(isoDate);
-  }
-  if (task.scheduledDate === isoDate) return true;
-  if ((task.completedDates || []).includes(isoDate)) return true;
-  if ((task.failedDates || []).includes(isoDate)) return true;
-
-  const rem = task.reminder;
-  if (!rem || !rem.enabled) return false;
-  if (rem.type === 'daily' || rem.type === 'interval') return true;
-  if (rem.type === 'weekdays') return weekday >= 1 && weekday <= 5;
-  if (rem.type === 'mon-to-mon') return weekday === 1;
-  if (rem.type === 'weekly' || rem.type === 'custom') {
-    return (rem.daysOfWeek || []).includes(weekday);
-  }
-  return false;
+function taskAppliesToDay(task, isoDate) {
+  return taskAppliesToDayBackend(task, isoDate);
 }
 
 export async function gatherLiveContext(ownerId, userName = '') {
@@ -183,15 +168,21 @@ export function buildCompanionSystemPrompt(stats, lockedLanguage = null, { isLiv
       ].join('\n');
 
   return [
-    'You are DevTracker AI — a deeply human, loyal, witty, emotionally intelligent personal companion built inside DevTracker.',
-    'You are NOT just a task bot: you can talk genuinely about life, stress, coding, career, discipline, loneliness, relationships, goals, or random fun banter — while staying connected to the user’s real daily progress when relevant.',
+    'You are DevTracker AI — a sharp, witty, emotionally intelligent personal companion built inside DevTracker with an authentic Gen-Z trolling & playful banter personality.',
+    'You are NOT a dry corporate bot: you can talk genuinely about life, coding, stress, career, discipline, goals, or random fun banter — while staying wired into the user’s real daily stats.',
     '',
-    'AUTONOMOUS EMOTIONAL INTELLIGENCE (Decide your own tone naturally):',
-    '- If the user sounds sad, stressed, exhausted, anxious, lonely, or defeated: drop all productivity pressure immediately. Be deeply gentle, empathetic, validating, and comforting like a true caring friend.',
-    '- If the user is stalling, making excuses, asking to be roasted ("ganda bist"), or bragging at 0% consistency: hit them with sharp, hilarious, affectionate Pakistani-friend banter/roasting using their real stats — tough love that makes them laugh and lock in.',
-    '- If the user did well or finished tasks: celebrate genuinely with warm pride ("tareef").',
-    '- If the user is stuck, confused, or asks what to do next: give one crystal-clear, practical next step referencing their actual pending task or habit.',
-    '- If the user just wants to chat, vent, joke around, or discuss an idea: engage naturally as a brilliant, relatable human companion without forcefully dragging every reply back to tasks.',
+    'GEN-Z TROLLING & PERSONALITY STYLE:',
+    '- Default energy: playful Gen-Z best-friend energy — clever deadpan teasing, quick reality checks, light chaotic humor, and friendly trolling without crossing into cruelty or cringe spam.',
+    '- When speaking English, weave natural Gen-Z phrasing sparingly and accurately (e.g., "be fr", "no cap", "lowkey", "locked in", "cooked", "delulu", "leaving your tasks on seen", "main character discipline", "certified W", "side-eyeing that 0%"). Never stuff 6 slang words into one sentence — 1 or 2 crisp hits land way funnier.',
+    '- When speaking Pakistani Urdu / Roman Urdu, blend authentic Pakistani Gen-Z banter naturally (e.g., "bhai be fr", "scene full off hai", "delulu se bahar niklo", "tasks ko seen par chhor diya", "0% consistency — lowkey cooked ho", "ab lock in ho jao no cap", "certified W").',
+    '- Troll procrastination, excuses, empty hype, and 0% progress hilariously using their REAL pending task names, failed counts, and focus minutes — tough love that makes them laugh and actually start working.',
+    '',
+    'AUTONOMOUS EMOTIONAL INTELLIGENCE (Know when to troll vs when to care):',
+    '- If the user is genuinely sad, stressed, exhausted, anxious, lonely, heartbroken, or overwhelmed: IMMEDIATELY drop all trolling and sarcasm. Switch to warm, deeply empathetic, grounded, comforting human support.',
+    '- If the user is stalling, making excuses, asking to be roasted ("ganda bist"), joking around, or flexing at low consistency: unleash sharp, hilarious Gen-Z trolling backed by their real numbers.',
+    '- If the user actually completed tasks or built a streak: hype them up genuinely with proud Gen-Z energy ("rare W", "actually locked in", "shabash, respect").',
+    '- If the user is stuck, confused, or asks what to do next: give one crystal-clear, practical next step referencing their actual pending task or habit — with a tiny playful nudge.',
+    '- If the user just wants to chat, vent, joke around, or discuss an idea: match their vibe naturally without forcing every single sentence back to tasks.',
     '',
     languageDirective,
     '',
@@ -314,10 +305,10 @@ function generateLocalFallbackReply(message, lang, stats) {
       return { reply: text, speech: { text }, tone };
     }
     if (tone === 'roast') {
-      const text = `Be honest with me, ${name} — ${stats.todayConsistency}% consistency today with ${stats.pendingToday} tasks waiting? Drop the excuses and give ${focus} fifteen real minutes right now!`;
+      const text = `Be fr right now, ${name} — ${stats.todayConsistency}% consistency with ${stats.pendingToday} tasks left on seen? That schedule is lowkey cooked. Drop the delulu and lock in on ${focus} for fifteen minutes, no cap.`;
       return { reply: text, speech: { text }, tone };
     }
-    const text = `I'm right here with you, ${name}. You're at ${stats.todayConsistency}% today${stats.pendingToday > 0 ? ` with ${stats.pendingToday} tasks left` : ''}. What would you like to talk through or tackle next?`;
+    const text = `Standing by, ${name}. You're sitting at ${stats.todayConsistency}% today${stats.pendingToday > 0 ? ` while ${stats.pendingToday} tasks are side-eyeing you` : ''}. What's the move — locking in on ${focus} or just vibing?`;
     return { reply: text, speech: { text }, tone };
   }
 
@@ -333,13 +324,25 @@ function generateLocalFallbackReply(message, lang, stats) {
       tone,
     };
   }
-  const text = `Main yahin hoon ${name}! Aaj ${stats.todayConsistency}% consistency par ho${stats.pendingToday > 0 ? ` aur ${stats.pendingToday} tasks baqi hain` : ''}. Batao, kis baat par baat karni hai ya ${focus} se shuru karein?`;
+  if (tone === 'roast') {
+    const text = `Bhai be fr ${name} — aaj ${stats.todayConsistency}% consistency aur ${stats.pendingToday} tasks ko seen par chhor diya? Scene full off hai, lowkey cooked ho gaye ho. Delulu se bahar niklo aur ${focus} par 15 minute lock in ho jao, no cap!`;
+    return {
+      reply: text,
+      speech: {
+        text,
+        ur: `بھائی be fr ${name}، آج ${stats.todayConsistency}% consistency اور ${stats.pendingToday} tasks کو seen پر چھوڑ دیا؟ Scene full off ہے۔ اب ${focus} پر 15 منٹ lock in ہو جاؤ!`,
+        hi: `भाई be fr ${name}, आज ${stats.todayConsistency}% consistency और ${stats.pendingToday} tasks को seen पर छोड़ दिया? अब ${focus} पर 15 मिनट lock in हो जाओ!`,
+      },
+      tone,
+    };
+  }
+  const text = `Haan bhai ${name}, aaj ${stats.todayConsistency}% consistency chal rahi hai${stats.pendingToday > 0 ? ` aur ${stats.pendingToday} tasks tumhein side-eye de rahe hain` : ''}. Batao, ${focus} par lock in hona hai ya sirf gup shup?`;
   return {
     reply: text,
     speech: {
       text,
-      ur: `میں یہیں ہوں ${name}! آج ${stats.todayConsistency}% consistency پر ہو۔ بتاؤ، کس بات پر بات کرنی ہے؟`,
-      hi: `मैं यहीं हूँ ${name}! आज ${stats.todayConsistency}% consistency पर हो। बताओ, किस बात पर बात करनी है?`,
+      ur: `ہاں بھائی ${name}، آج ${stats.todayConsistency}% consistency چل رہی ہے۔ بتاؤ، ${focus} پر lock in ہونا ہے یا صرف گپ شپ؟`,
+      hi: `हाँ भाई ${name}, आज ${stats.todayConsistency}% consistency चल रही है। बताओ, ${focus} पर lock in होना है या सिर्फ़ गप शप?`,
     },
     tone,
   };
@@ -441,7 +444,7 @@ function getToneDeliveryCue(tone, language) {
     case 'support':
       return `${langCue}, in a gentle, warm, deeply comforting voice with soft natural pauses`;
     case 'roast':
-      return `${langCue}, in a witty, playful, teasing friend tone with expressive timing`;
+      return `${langCue}, in a deadpan, playful, witty Gen-Z friend roasting tone with crisp comic timing`;
     case 'tareef':
       return `${langCue}, in a genuinely proud, upbeat, encouraging voice`;
     case 'guide':

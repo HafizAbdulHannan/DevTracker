@@ -70,17 +70,21 @@ export function TaskItem({
   const isCompleted = status === 'completed';
   const isFailed = status === 'failed';
   const isActive = status === 'active';
+  const isTimedTask = !task.taskType || task.taskType === 'timed';
+  const isReminderTask = task.taskType === 'reminder';
 
-  const targetMinutes = Math.max(1, Number(task.targetMinutes) || 30);
+  const targetMinutes = isTimedTask ? Math.max(1, Number(task.targetMinutes) || 30) : 0;
   const spentMinutes = Math.max(0, Number(task.spentMinutes) || 0);
   const liveExtraSeconds = isRunning ? Math.max(0, Number(elapsedSeconds) || 0) : 0;
 
-  const targetSeconds = targetMinutes * 60;
+  const targetSeconds = Math.max(1, targetMinutes * 60);
   const totalSpentSeconds = spentMinutes * 60 + liveExtraSeconds;
   const remainingSeconds = Math.max(0, targetSeconds - totalSpentSeconds);
   const livePct = isCompleted
     ? 100
-    : Math.min(100, Math.round((totalSpentSeconds / targetSeconds) * 100));
+    : isTimedTask
+    ? Math.min(100, Math.round((totalSpentSeconds / targetSeconds) * 100))
+    : 0;
 
   const priorityStyle = PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.medium;
 
@@ -209,13 +213,13 @@ export function TaskItem({
           </div>
 
           <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <p
                 className={`font-semibold leading-snug ${
                   compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
                 } ${
                   isCompleted
-                    ? 'line-through text-slate-400'
+                    ? 'line-through text-slate-500'
                     : isFailed
                     ? 'text-slate-600'
                     : 'text-slate-900'
@@ -225,56 +229,48 @@ export function TaskItem({
               </p>
 
               {isRunning ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                <span className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                   <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                  Live
+                  Running
                 </span>
+              ) : isCompleted ? (
+                <span className="text-[11px] font-semibold text-emerald-700">Completed</span>
+              ) : isFailed ? (
+                <span className="text-[11px] font-semibold text-rose-700">Failed</span>
               ) : null}
+            </div>
 
-              {isCompleted ? (
-                <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  Completed
-                </span>
-              ) : null}
-
-              {isFailed ? (
-                <span className="rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                  Failed
-                </span>
-              ) : null}
-
-              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
-                {task.category}
-              </span>
-
-              <span
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${priorityStyle.badge}`}
-              >
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500">
+              <span className="font-medium text-slate-700">{task.category}</span>
+              <span className="inline-flex items-center gap-1">
                 <span className={`h-1.5 w-1.5 rounded-full ${priorityStyle.dot}`} />
                 {priorityStyle.label}
               </span>
-            </div>
+              {isReminderTask ? <span>Reminder</span> : null}
 
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
-              <span className="inline-flex items-center gap-1 font-mono-code text-slate-700">
-                <Clock className="h-3 w-3 text-blue-600" />
-                {formatSpentDisplay()}
-              </span>
+              {isTimedTask ? (
+                <>
+                  <span className="inline-flex items-center gap-1 font-mono-code text-slate-700">
+                    <Clock className="h-3 w-3 text-blue-600" />
+                    {formatSpentDisplay()}
+                  </span>
 
-              {isActive ? (
-                <span
-                  className={`inline-flex items-center gap-1 font-mono-code font-semibold ${
-                    isRunning ? 'text-blue-600' : 'text-slate-600'
-                  }`}
-                >
-                  <Hourglass className="h-3 w-3" />
-                  {formatRemainingTime(remainingSeconds, isRunning)}
-                </span>
+                  {isActive ? (
+                    <span
+                      className={`inline-flex items-center gap-1 font-mono-code font-semibold ${
+                        isRunning ? 'text-blue-600' : 'text-slate-600'
+                      }`}
+                    >
+                      <Hourglass className="h-3 w-3" />
+                      {formatRemainingTime(remainingSeconds, isRunning)}
+                    </span>
+                  ) : null}
+                </>
               ) : null}
 
-              {task.scheduledDate && !compact ? (
+              {task.scheduledDate && (!compact || !isTimedTask) ? (
                 <span className="inline-flex items-center gap-1 text-slate-500">
-                  <Calendar className="h-3 w-3 text-slate-400" />
+                  <Calendar className="h-3 w-3 text-slate-500" />
                   <span>{formatShortDate(task.scheduledDate)}</span>
                 </span>
               ) : null}
@@ -286,34 +282,38 @@ export function TaskItem({
         <div className="flex flex-wrap items-center gap-1 shrink-0">
           {isActive ? (
             <>
-              <button
-                type="button"
-                onClick={() => (isRunning ? onStopTimer() : onStartTimer(task._id))}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
-                  isRunning
-                    ? 'bg-blue-600 text-white hover:bg-blue-700'
-                    : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
-                }`}
-              >
-                {isRunning ? (
-                  <>
-                    <Square className="h-2.5 w-2.5 fill-current" /> Stop
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-2.5 w-2.5 fill-current" /> Start
-                  </>
-                )}
-              </button>
+              {isTimedTask ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => (isRunning ? onStopTimer() : onStartTimer(task._id))}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                      isRunning
+                        ? 'bg-blue-600 text-white hover:bg-blue-700'
+                        : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                    }`}
+                  >
+                    {isRunning ? (
+                      <>
+                        <Square className="h-2.5 w-2.5 fill-current" /> Stop
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-2.5 w-2.5 fill-current" /> Start
+                      </>
+                    )}
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onAddMinutes(task._id, 15)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono-code text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                title="Log +15 minutes"
-              >
-                +15m
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => onAddMinutes(task._id, 15)}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono-code text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    title="Log +15 minutes"
+                  >
+                    +15m
+                  </button>
+                </>
+              ) : null}
 
               <button
                 type="button"
@@ -368,40 +368,42 @@ export function TaskItem({
         </div>
       </div>
 
-      {/* Live Progress Bar with Percentage & Remaining Time */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-[10px] font-mono-code">
-          <span
-            className={
-              isRunning
-                ? 'font-semibold text-blue-700'
+      {/* Live Progress Bar with Percentage & Remaining Time (Timer Tasks Only) */}
+      {isTimedTask ? (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span
+              className={
+                isRunning
+                  ? 'font-mono-code font-semibold text-blue-700'
+                  : isFailed
+                  ? 'font-mono-code text-rose-600'
+                  : isCompleted
+                  ? 'font-mono-code text-emerald-700'
+                  : 'font-mono-code text-slate-600'
+              }
+            >
+              {livePct}%
+            </span>
+            <span className={isRunning ? 'font-mono-code font-semibold text-blue-600' : 'text-slate-500'}>
+              {isCompleted
+                ? 'Finished'
                 : isFailed
-                ? 'text-rose-600'
-                : isCompleted
-                ? 'text-emerald-700'
-                : 'text-slate-500'
-            }
-          >
-            Progress: {livePct}%
-          </span>
-          <span className={isRunning ? 'font-semibold text-blue-600' : 'text-slate-400'}>
-            {isCompleted
-              ? 'Finished'
-              : isFailed
-              ? `Stopped at ${livePct}% (${spentMinutes}m)`
-              : formatRemainingTime(remainingSeconds, isRunning)}
-          </span>
-        </div>
+                ? `Stopped at ${livePct}% (${spentMinutes}m)`
+                : formatRemainingTime(remainingSeconds, isRunning)}
+            </span>
+          </div>
 
-        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all duration-300 ${
-              isCompleted ? 'bg-emerald-500' : isFailed ? 'bg-rose-400' : 'bg-blue-600'
-            }`}
-            style={{ width: `${livePct}%` }}
-          />
+          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                isCompleted ? 'bg-emerald-500' : isFailed ? 'bg-rose-400' : 'bg-blue-600'
+              }`}
+              style={{ width: `${livePct}%` }}
+            />
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {/* Advanced Reminder Schedule Strip */}
       {isActive ? (

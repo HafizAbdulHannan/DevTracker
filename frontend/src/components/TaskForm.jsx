@@ -1,69 +1,138 @@
-import { useState } from 'react';
-import { Bell, Calendar, ChevronDown, ChevronUp, Flag, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Bell, Calendar, ChevronDown, ChevronUp, Flag, Loader2, Plus, Tag } from 'lucide-react';
 import {
+  DEFAULT_CATEGORIES,
   createDefaultReminder,
   formatLocalDateISO,
   formatReminderLabel,
 } from '../utils/reminders.js';
 import { ReminderControls } from './ReminderControls.jsx';
 
-const CATEGORIES = ['Coding', 'Study', 'Habit', 'Work', 'Personal'];
+const TASK_TYPE_META = {
+  timed: {
+    label: 'Timer Task',
+    buttonLabel: 'Add Timer',
+    hint: 'Tracks live elapsed time, remaining time, and progress.',
+    placeholder: 'e.g. Build auth middleware, Solve 2 LeetCode problems',
+  },
+  daily: {
+    label: 'Daily Routine Task',
+    buttonLabel: 'Add Daily',
+    hint: 'Appears in the 6-day tick/cross grid with full history.',
+    placeholder: 'e.g. Read 10 pages, Push 1 GitHub commit',
+  },
+  reminder: {
+    label: 'Reminder Task',
+    buttonLabel: 'Add Reminder',
+    hint: 'Triggers Push and Email alerts without a stopwatch.',
+    placeholder: 'e.g. Pay internet bill, Team standup, Backup database',
+  },
+  task: {
+    label: 'Task',
+    buttonLabel: 'Add Task',
+    hint: 'Single untimed task with optional due date and alert.',
+    placeholder: 'e.g. Update resume, Send project proposal',
+  },
+};
 
-export function TaskForm({ onAddTask, submitting }) {
-  const [taskType, setTaskType] = useState('timed'); // 'timed' | 'daily'
+export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
+  const [taskType, setTaskType] = useState('timed'); // 'timed' | 'daily' | 'reminder' | 'task'
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('Coding');
+  const [categorySelect, setCategorySelect] = useState('Coding');
+  const [customCategory, setCustomCategory] = useState('');
   const [priority, setPriority] = useState('medium');
   const [targetMinutes, setTargetMinutes] = useState(30);
   const [scheduledDate, setScheduledDate] = useState(() => formatLocalDateISO());
   const [reminder, setReminder] = useState(() => createDefaultReminder('off'));
   const [showSchedule, setShowSchedule] = useState(false);
 
+  const isTimed = taskType === 'timed';
   const isDaily = taskType === 'daily';
+  const isReminderTask = taskType === 'reminder';
+  const isCustomCat = categorySelect === '__custom__';
+
+  const savedCategories = useMemo(() => {
+    const merged = [...DEFAULT_CATEGORIES];
+    for (const c of existingCategories) {
+      const clean = String(c || '').trim();
+      if (clean && !merged.some((m) => m.toLowerCase() === clean.toLowerCase())) {
+        merged.push(clean);
+      }
+    }
+    return merged;
+  }, [existingCategories]);
+
+  const meta = TASK_TYPE_META[taskType] || TASK_TYPE_META.timed;
+
+  const handleTaskTypeChange = (next) => {
+    setTaskType(next);
+    if (next === 'daily') {
+      setShowSchedule(false);
+    } else if (next === 'reminder') {
+      setShowSchedule(true);
+      if (!reminder.enabled) {
+        setReminder(createDefaultReminder('daily'));
+      }
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!title.trim()) return;
+    const finalCategory = isCustomCat
+      ? customCategory.trim() || 'Personal'
+      : categorySelect;
+
+    const finalReminder = isDaily
+      ? createDefaultReminder('off')
+      : isReminderTask && !reminder.enabled
+      ? createDefaultReminder('daily')
+      : reminder;
+
     await onAddTask({
       title: title.trim(),
-      category,
+      category: finalCategory,
       taskType,
       priority,
       scheduledDate: isDaily ? formatLocalDateISO() : scheduledDate,
-      targetMinutes: isDaily ? 0 : Math.max(1, Number(targetMinutes) || 30),
-      reminder: isDaily ? createDefaultReminder('off') : reminder,
+      targetMinutes: isTimed ? Math.max(1, Number(targetMinutes) || 30) : 0,
+      reminder: finalReminder,
     });
+
     setTitle('');
-    setReminder(createDefaultReminder('off'));
-    setShowSchedule(false);
+    if (isCustomCat && customCategory.trim()) {
+      setCategorySelect(customCategory.trim());
+      setCustomCategory('');
+    }
+    if (isReminderTask) {
+      setReminder(createDefaultReminder('daily'));
+      setShowSchedule(true);
+    } else {
+      setReminder(createDefaultReminder('off'));
+      setShowSchedule(false);
+    }
   };
 
   return (
     <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-5 space-y-3.5">
-      {/* Task Mode Dropdown Menu: Timer Task vs Daily Routine Task */}
+      {/* Task Mode Dropdown Menu: Timer Task | Daily Routine Task | Reminder Task | Task */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
           <span>Task Type:</span>
           <select
             value={taskType}
-            onChange={(e) => {
-              const next = e.target.value;
-              setTaskType(next);
-              if (next === 'daily') setShowSchedule(false);
-            }}
+            onChange={(e) => handleTaskTypeChange(e.target.value)}
             aria-label="Task type"
             className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
           >
             <option value="timed">Timer Task</option>
             <option value="daily">Daily Routine Task</option>
+            <option value="reminder">Reminder Task</option>
+            <option value="task">Task</option>
           </select>
         </label>
 
-        <p className="text-[11px] text-slate-400">
-          {isDaily
-            ? 'Shows in Daily Routine Tasks matrix with Tick (✓) / Cross (✕) & full history'
-            : 'Includes stopwatch timer, remaining time, progress & reminders'}
-        </p>
+        <p className="text-[11px] text-slate-400">{meta.hint}</p>
       </div>
 
       {/* Row 1: Primary Task Input + Schedule Trigger + Submit */}
@@ -73,11 +142,7 @@ export function TaskForm({ onAddTask, submitting }) {
           required
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={
-            isDaily
-              ? 'Add an everyday untimed task (e.g. Read 10 pages, Push 1 GitHub commit)...'
-              : 'Add a task to track (e.g. Build auth middleware, Solve 2 LeetCode problems)...'
-          }
+          placeholder={meta.placeholder}
           className="flex-1 rounded-xl input-clean px-4 py-2.5 text-sm placeholder:text-slate-400"
         />
 
@@ -93,7 +158,7 @@ export function TaskForm({ onAddTask, submitting }) {
               }`}
             >
               <Bell className="h-3.5 w-3.5" />
-              <span>
+              <span className="max-w-[170px] truncate">
                 {reminder.enabled ? formatReminderLabel(reminder, scheduledDate) : 'Reminder'}
               </span>
               {showSchedule ? (
@@ -107,77 +172,103 @@ export function TaskForm({ onAddTask, submitting }) {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-xs shadow-blue-600/20"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-xs shadow-blue-600/20"
           >
-            <Plus className="h-4 w-4" />
-            <span>{isDaily ? 'Add Daily Task' : 'Add Task'}</span>
+            {submitting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Plus className="h-4 w-4" />
+            )}
+            <span>{submitting ? 'Adding...' : meta.buttonLabel}</span>
           </button>
         </div>
       </div>
 
-      {/* Row 2: Clean Metadata Controls */}
-      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+      {/* Row 2: Clean Metadata Controls (No repeat "Category:" / "Priority" prefixes) */}
+      <div className="grid grid-cols-2 sm:grid-cols-12 gap-3">
         <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          aria-label="Task category"
+          value={categorySelect}
+          onChange={(e) => setCategorySelect(e.target.value)}
+          aria-label="Category"
           className={`${
-            isDaily ? 'sm:col-span-6' : 'sm:col-span-3'
-          } rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-700`}
+            isDaily ? 'sm:col-span-6' : isTimed ? 'sm:col-span-3' : 'sm:col-span-4'
+          } rounded-xl input-clean px-3 py-2 text-xs font-medium text-slate-800`}
         >
-          {CATEGORIES.map((c) => (
+          {savedCategories.map((c) => (
             <option key={c} value={c}>
-              Category: {c}
+              {c}
             </option>
           ))}
+          <option value="__custom__">+ Custom Category...</option>
         </select>
 
-        <div className={`${isDaily ? 'sm:col-span-6' : 'sm:col-span-3'} relative`}>
-          <Flag className="pointer-events-none h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div
+          className={`${
+            isDaily ? 'sm:col-span-6' : isTimed ? 'sm:col-span-3' : 'sm:col-span-4'
+          } relative`}
+        >
+          <Flag className="pointer-events-none h-3.5 w-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <select
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
-            aria-label="Task priority"
-            className="w-full rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-700"
+            aria-label="Priority"
+            className="w-full rounded-xl input-clean pl-8 pr-3 py-2 text-xs font-medium text-slate-800"
           >
-            <option value="high">High Priority</option>
-            <option value="medium">Medium Priority</option>
-            <option value="low">Low Priority</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
           </select>
         </div>
 
-        {!isDaily ? (
-          <>
-            <div className="sm:col-span-3 relative">
-              <input
-                type="number"
-                min={1}
-                max={600}
-                value={targetMinutes}
-                onChange={(e) => setTargetMinutes(e.target.value)}
-                aria-label="Target minutes"
-                className="w-full rounded-xl input-clean pl-3 pr-14 py-2 text-xs font-mono-code text-slate-800"
-              />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                min goal
-              </span>
-            </div>
+        {isTimed ? (
+          <div className="sm:col-span-3 relative">
+            <input
+              type="number"
+              min={1}
+              max={600}
+              value={targetMinutes}
+              onChange={(e) => setTargetMinutes(e.target.value)}
+              aria-label="Target minutes"
+              className="w-full rounded-xl input-clean pl-3 pr-14 py-2 text-xs font-mono-code text-slate-800"
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+              min goal
+            </span>
+          </div>
+        ) : null}
 
-            <div className="sm:col-span-3 relative">
-              <Calendar className="pointer-events-none h-3.5 w-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="date"
-                value={scheduledDate}
-                onChange={(e) => setScheduledDate(e.target.value)}
-                aria-label="Scheduled date"
-                className="w-full rounded-xl input-clean pl-8 pr-2.5 py-2 text-xs font-mono-code text-slate-700"
-              />
-            </div>
-          </>
+        {!isDaily ? (
+          <div className={`${isTimed ? 'sm:col-span-3' : 'sm:col-span-4'} relative`}>
+            <Calendar className="pointer-events-none h-3.5 w-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="date"
+              value={scheduledDate}
+              onChange={(e) => setScheduledDate(e.target.value)}
+              aria-label="Scheduled date"
+              className="w-full rounded-xl input-clean pl-8 pr-2.5 py-2 text-xs font-mono-code text-slate-700"
+            />
+          </div>
         ) : null}
       </div>
 
-      {/* Row 3: Expandable Advanced Reminder Builder (Timed Tasks Only) */}
+      {/* Custom Category Input (shown when user picks "+ Custom Category...") */}
+      {isCustomCat ? (
+        <div className="relative">
+          <Tag className="pointer-events-none h-3.5 w-3.5 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            required
+            maxLength={40}
+            value={customCategory}
+            onChange={(e) => setCustomCategory(e.target.value)}
+            placeholder="Enter custom category name (e.g. Fitness, Quran, Freelance, University)..."
+            aria-label="Custom category name"
+            className="w-full rounded-xl input-clean pl-9 pr-3 py-2 text-xs placeholder:text-slate-400"
+          />
+        </div>
+      ) : null}
+
+      {/* Row 3: Expandable Advanced Reminder Builder (Timer, Reminder, and Simple Tasks) */}
       {!isDaily ? (
         showSchedule ? (
           <ReminderControls
@@ -193,7 +284,7 @@ export function TaskForm({ onAddTask, submitting }) {
               { label: 'Every 2 hrs', preset: 'every-2h' },
               { label: 'Mon → Mon', preset: 'mon-to-mon' },
               { label: 'Mon – Fri', preset: 'weekdays' },
-              { label: 'Weekly', preset: 'weekly' },
+              { label: 'Custom Schedule', preset: 'custom' },
             ].map((item) => (
               <button
                 key={item.preset}
