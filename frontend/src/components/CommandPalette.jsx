@@ -211,7 +211,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[6dvh] sm:pt-[12dvh] px-3 sm:px-4 bg-slate-900/45 dark:bg-slate-950/70 backdrop-blur-xs"
+      className="dt-backdrop-in fixed inset-0 z-50 flex items-start justify-center pt-[6dvh] sm:pt-[12dvh] px-3 sm:px-4 bg-slate-900/45 dark:bg-slate-950/70 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -219,7 +219,7 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Command palette"
     >
-      <div className="w-full max-w-xl max-h-[86dvh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden dt-reveal">
+      <div className="dt-modal-in w-full max-w-xl max-h-[86dvh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2.5 px-3.5 sm:px-4 py-3 border-b border-slate-200 shrink-0">
           <Search className="h-4 w-4 text-blue-600 shrink-0" />
           <input

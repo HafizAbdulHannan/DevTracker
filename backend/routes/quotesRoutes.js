@@ -10,6 +10,15 @@ let lastSyncedDate = '';
 let syncInFlight = null;
 let memoryDailyQuotes = [];
 
+const POOL_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedPool = null;
+let cachedPoolAt = 0;
+
+function invalidateQuotePoolCache() {
+  cachedPool = null;
+  cachedPoolAt = 0;
+}
+
 function todayISO() {
   const now = new Date();
   const y = now.getFullYear();
@@ -224,18 +233,22 @@ async function syncDailyQuotes(dateISO) {
     });
     try {
       await Quote.bulkWrite(ops, { ordered: false });
+      invalidateQuotePoolCache();
     } catch {
       // ignore individual duplicate key races
     }
   } else {
     const existingKeys = new Set(memoryDailyQuotes.map((q) => q.id));
+    let addedAny = false;
     for (const q of incoming) {
       const key = `db-${makeQuoteKey(q.text, q.urdu)}`;
       if (!existingKeys.has(key)) {
         existingKeys.add(key);
         memoryDailyQuotes.push({ id: key, ...q });
+        addedAny = true;
       }
     }
+    if (addedAny) invalidateQuotePoolCache();
   }
 }
 
@@ -279,6 +292,10 @@ export function startDailyQuoteScheduler() {
 }
 
 async function loadCombinedPool() {
+  if (cachedPool && Date.now() - cachedPoolAt < POOL_CACHE_TTL_MS) {
+    return cachedPool;
+  }
+
   let stored = [];
   if (getDbStatus() === 'mongodb') {
     const docs = await Quote.find()
@@ -309,20 +326,25 @@ async function loadCombinedPool() {
     seen.add(sig);
     merged.push(q);
   }
-  return { stored, merged };
+  const result = { stored, merged };
+  cachedPool = result;
+  cachedPoolAt = Date.now();
+  return result;
 }
 
 /**
  * GET /api/quotes/daily?date=YYYY-MM-DD
  * Returns the deterministic Quote/Poetry of the Day (changes ONLY when the calendar day changes).
- * Also automatically ingests fresh daily quotes & poetry into MongoDB once per day.
+ * Daily external ingestion runs asynchronously in the background so responses stay instant.
  */
 router.get('/daily', async (req, res, next) => {
   try {
     const rawDate = String(req.query.date || '').trim();
     const dateISO = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayISO();
 
-    await ensureDailySynced(dateISO);
+    if (lastSyncedDate !== dateISO) {
+      void ensureDailySynced(dateISO).catch(() => {});
+    }
     const { stored, merged } = await loadCombinedPool();
 
     // Prefer today's newly ingested entries on alternating days, blended smoothly across the whole bank

@@ -194,7 +194,7 @@ export function AuthModal({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto ${
+      className={`dt-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto ${
         required
           ? 'bg-slate-900/35 dark:bg-slate-950/65 backdrop-blur-md'
           : 'bg-slate-900/45 backdrop-blur-xs'
@@ -228,7 +228,7 @@ export function AuthModal({
         </button>
       ) : null}
 
-      <div className="w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden my-auto">
+      <div className="dt-modal-in w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden my-auto">
         {/* Top Header */}
         <div className="flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 sm:pt-6 pb-3 sm:pb-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-3">

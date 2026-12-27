@@ -127,7 +127,7 @@ export function DailyTaskHistoryModal({ task, onClose, onSetDateStatus }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4"
+      className="dt-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -135,7 +135,7 @@ export function DailyTaskHistoryModal({ task, onClose, onSetDateStatus }) {
       aria-modal="true"
       aria-labelledby="daily-history-title"
     >
-      <div className="w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+      <div className="dt-modal-in w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 shrink-0">
           <div className="flex items-start gap-3 min-w-0">

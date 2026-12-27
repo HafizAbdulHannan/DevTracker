@@ -15,7 +15,7 @@ export function DeleteTaskModal({ task, deleting = false, onCancel, onConfirm })
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="dt-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget && !deleting) onCancel();
       }}
@@ -23,7 +23,7 @@ export function DeleteTaskModal({ task, deleting = false, onCancel, onConfirm })
       aria-modal="true"
       aria-labelledby="delete-task-modal-title"
     >
-      <div className="w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden my-auto">
+      <div className="dt-modal-in w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden my-auto">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-4 sm:px-5 pt-4 sm:pt-5 pb-3 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-3 min-w-0">

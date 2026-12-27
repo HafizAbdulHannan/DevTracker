@@ -604,7 +604,7 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
             </button>
 
             {voiceMenuOpen ? (
-              <div className="absolute right-0 top-9 z-40 w-[min(15rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden">
+              <div className="dt-modal-in absolute right-0 top-9 z-40 w-[min(15rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden">
                 <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
                   <div>
                     <p className="text-[11px] font-bold text-slate-900 leading-tight">
@@ -801,7 +801,7 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
 
               if (isUser) {
                 return (
-                  <div key={msg.id} className="flex justify-end">
+                  <div key={msg.id} className="flex justify-end dt-msg-in">
                     <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-600 px-3.5 py-2 text-xs text-white leading-relaxed shadow-2xs break-words">
                       {msg.text}
                     </div>
@@ -810,7 +810,7 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
               }
 
               return (
-                <div key={msg.id} className="flex justify-start">
+                <div key={msg.id} className="flex justify-start dt-msg-in">
                   <div className="max-w-[90%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs space-y-1.5 break-words">
                     <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
                       {renderFormattedText(msg.text)}
@@ -881,7 +881,11 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-blue-700">
-                  <Volume2 className="h-3.5 w-3.5 animate-pulse" />
+                  <span className="dt-eq-bars text-blue-600" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
                   Speaking ({activeVoiceInfo.label})...
                 </span>
               )}

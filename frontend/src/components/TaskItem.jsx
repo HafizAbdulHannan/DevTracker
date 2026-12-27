@@ -170,9 +170,9 @@ export function TaskItem({
               aria-label={`Mark ${task.title}`}
             >
               {isCompleted ? (
-                <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600" />
+                <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 dt-check-pop" />
               ) : isFailed ? (
-                <XCircle className="h-4.5 w-4.5 text-rose-500 hover:text-emerald-600 transition-colors" />
+                <XCircle className="h-4.5 w-4.5 text-rose-500 hover:text-emerald-600 transition-colors dt-check-pop" />
               ) : (
                 <Circle className="h-4.5 w-4.5 text-slate-300 hover:text-blue-600 transition-colors" />
               )}
@@ -180,7 +180,7 @@ export function TaskItem({
 
             {choiceOpen && isActive ? (
               <div
-                className="absolute left-0 top-6 z-30 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                className="dt-modal-in absolute left-0 top-6 z-30 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
                 role="dialog"
                 aria-label="Choose tick or cross"
               >
@@ -396,7 +396,7 @@ export function TaskItem({
 
           <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-300 ${
+              className={`h-full rounded-full transition-all duration-500 ease-out ${
                 isCompleted ? 'bg-emerald-500' : isFailed ? 'bg-rose-400' : 'bg-blue-600'
               }`}
               style={{ width: `${livePct}%` }}

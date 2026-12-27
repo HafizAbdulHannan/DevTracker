@@ -79,7 +79,7 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
 
   return (
     <section
-      className={`grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:gap-4 ${
+      className={`dt-stagger grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:gap-4 ${
         isDashboard ? 'md:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4'
       }`}
     >
@@ -128,7 +128,7 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
         <div className="space-y-1.5">
           <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
             <div
-              className="h-full rounded-full bg-blue-600 transition-all duration-300"
+              className="h-full rounded-full bg-blue-600 transition-all duration-500 ease-out"
               style={{ width: `${taskPct}%` }}
             />
           </div>
@@ -153,7 +153,7 @@ export function StatsBar({ summary, isDashboard = false, loading = false }) {
         <div className="space-y-1.5">
           <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
             <div
-              className="h-full rounded-full bg-blue-600 transition-all duration-300"
+              className="h-full rounded-full bg-blue-600 transition-all duration-500 ease-out"
               style={{ width: `${timePct}%` }}
             />
           </div>

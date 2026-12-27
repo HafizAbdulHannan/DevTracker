@@ -232,6 +232,23 @@ export async function fetchAiSpeechBlob(payload, signal) {
   return res.blob();
 }
 
+export async function fetchAiSpeechStream(payload, signal) {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE}/ai/speak-stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error('Gemini TTS stream unavailable');
+  }
+  return res;
+}
+
 export function buildGeminiLiveWsUrl({ voice = 'Puck', lang = '' } = {}) {
   const token = getStoredToken();
   const params = new URLSearchParams();

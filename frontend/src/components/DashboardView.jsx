@@ -208,7 +208,7 @@ export function DashboardView({
       open: timerOpen,
       toggle: () => setTimerOpen((o) => !o),
       content: (
-        <div className="p-3 sm:p-4 space-y-2.5 bg-white dt-reveal">
+        <div className="p-3 sm:p-4 space-y-2.5 bg-white">
           {renderTaskList(
             todayActiveTimed,
             todayTimedTasks.length === 0
@@ -228,13 +228,14 @@ export function DashboardView({
       open: dailyOpen,
       toggle: () => setDailyOpen((o) => !o),
       content: (
-        <div className="bg-white dt-reveal">
+        <div className="bg-white">
           <DailyRoutineSection
             embedded
             dailyTasks={dailyTasks}
             onSetDateStatus={onSetDateStatus}
             onInspectHistory={onInspectHistory}
             onDelete={onDelete}
+            onCreateInTasks={() => onOpenTasksTab('daily')}
           />
         </div>
       ),
@@ -247,7 +248,7 @@ export function DashboardView({
       open: reminderOpen,
       toggle: () => setReminderOpen((o) => !o),
       content: (
-        <div className="p-3 sm:p-4 space-y-2.5 bg-white dt-reveal">
+        <div className="p-3 sm:p-4 space-y-2.5 bg-white">
           {renderTaskList(
             todayActiveReminders,
             'No scheduled reminders today',
@@ -265,7 +266,7 @@ export function DashboardView({
       open: simpleOpen,
       toggle: () => setSimpleOpen((o) => !o),
       content: (
-        <div className="p-3 sm:p-4 space-y-2.5 bg-white dt-reveal">
+        <div className="p-3 sm:p-4 space-y-2.5 bg-white">
           {renderTaskList(
             todayActiveSimple,
             'No untimed items today',
@@ -337,7 +338,13 @@ export function DashboardView({
                     />
                   </button>
 
-                  {grp.open ? grp.content : null}
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                      grp.open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                    }`}
+                  >
+                    <div className="overflow-hidden">{grp.content}</div>
+                  </div>
                 </div>
               );
             })}
@@ -372,7 +379,7 @@ export function DashboardView({
             <div className="flex items-center gap-3">
               <div className="flex-1 h-2 rounded-full bg-slate-200/80 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-blue-600 transition-all duration-300"
+                  className="h-full rounded-full bg-blue-600 transition-all duration-500 ease-out"
                   style={{ width: `${todayProgressPct}%` }}
                 />
               </div>

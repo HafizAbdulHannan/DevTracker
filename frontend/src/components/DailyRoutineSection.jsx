@@ -3,6 +3,7 @@ import {
   Check,
   Flame,
   History,
+  Plus,
   Repeat,
   RotateCcw,
   Trash2,
@@ -68,6 +69,7 @@ export function DailyRoutineSection({
   onSetDateStatus,
   onInspectHistory,
   onDelete,
+  onCreateInTasks,
   embedded = false,
 }) {
   const todayISO = formatLocalDateISO();
@@ -135,12 +137,35 @@ export function DailyRoutineSection({
   const tableContent = (
     <>
       {dailyTasks.length === 0 ? (
-        <div className="p-6 text-center space-y-1">
-          <p className="text-xs font-semibold text-slate-700">No daily tasks yet</p>
-          <p className="text-[11px] text-slate-500">
-            Create a Daily Routine Task from the Tasks tab to track it here.
-          </p>
-        </div>
+        embedded ? (
+          <div className="p-3 sm:p-4 bg-white">
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-5 text-center space-y-2.5">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-slate-800">No daily tasks yet</p>
+                <p className="text-xs text-slate-500">
+                  Create a Daily Routine Task to track streaks in this 6-day grid.
+                </p>
+              </div>
+              {onCreateInTasks ? (
+                <button
+                  type="button"
+                  onClick={onCreateInTasks}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Create in Tasks</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="p-6 text-center space-y-1">
+            <p className="text-xs font-semibold text-slate-700">No daily tasks yet</p>
+            <p className="text-[11px] text-slate-500">
+              Create a Daily Routine Task from the Tasks tab to track it here.
+            </p>
+          </div>
+        )
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[430px] border-collapse text-left">

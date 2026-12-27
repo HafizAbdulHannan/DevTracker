@@ -151,6 +151,7 @@ export default function App() {
   const [pendingDeleteTaskId, setPendingDeleteTaskId] = useState(null);
   const [deletingTask, setDeletingTask] = useState(false);
   const [tasksMode, setTasksMode] = useState('tasks'); // 'tasks' (Create Tasks) | 'schedule' (Create Schedule)
+  const [taskFormTypeSeed, setTaskFormTypeSeed] = useState(null);
   const [compilerLangJump, setCompilerLangJump] = useState('');
   const [analyticsScopeJump, setAnalyticsScopeJump] = useState('');
   const [commandOpen, setCommandOpen] = useState(false);
@@ -452,6 +453,9 @@ export default function App() {
   const handleOpenTasksTab = (targetFilter = 'all') => {
     setTasksMode('tasks');
     setFilter(targetFilter);
+    if (['timed', 'daily', 'reminder', 'task'].includes(targetFilter)) {
+      setTaskFormTypeSeed({ type: targetFilter, nonce: Date.now() });
+    }
     setSection('tasks');
   };
 
@@ -1111,6 +1115,7 @@ export default function App() {
                   onAddTask={handleAddTask}
                   submitting={submitting}
                   existingCategories={existingCategories}
+                  taskTypeSeed={taskFormTypeSeed}
                 />
 
                 {/* Clean Filter & Search Toolbar */}
@@ -1120,8 +1125,8 @@ export default function App() {
                       { id: 'all', label: `All (${tasks.length - dailyTasksCount})` },
                       { id: 'timed', label: `Timer (${timedTasksCount})` },
                       { id: 'daily', label: `Daily (${dailyTasksCount})` },
-                      { id: 'reminder', label: `Reminder Tasks (${reminderTypeTasksCount})` },
-                      { id: 'task', label: `Tasks (${simpleTasksCount})` },
+                      { id: 'reminder', label: `Reminder (${reminderTypeTasksCount})` },
+                      { id: 'task', label: `Todo (${simpleTasksCount})` },
                       { id: 'active', label: `Active (${activeTasksCount})` },
                       { id: 'completed', label: `Completed (${completedTasksCount})` },
                       { id: 'failed', label: `Failed (${failedTasksCount})`, danger: true },

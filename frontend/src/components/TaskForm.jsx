@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bell, Calendar, ChevronDown, ChevronUp, Flag, Loader2, Plus, Tag } from 'lucide-react';
 import {
   DEFAULT_CATEGORIES,
@@ -10,32 +10,32 @@ import { ReminderControls } from './ReminderControls.jsx';
 
 const TASK_TYPE_META = {
   timed: {
-    label: 'Timer Task',
+    label: 'Timer',
     buttonLabel: 'Add Timer',
     hint: 'Tracks live elapsed time, remaining time, and progress.',
     placeholder: 'e.g. Build auth middleware, Solve 2 LeetCode problems',
   },
   daily: {
-    label: 'Daily Routine Task',
+    label: 'Daily Routine',
     buttonLabel: 'Add Daily',
     hint: 'Appears in the 6-day tick/cross grid with full history.',
     placeholder: 'e.g. Read 10 pages, Push 1 GitHub commit',
   },
   reminder: {
-    label: 'Reminder Task',
+    label: 'Reminder',
     buttonLabel: 'Add Reminder',
     hint: 'Triggers Push and Email alerts without a stopwatch.',
     placeholder: 'e.g. Pay internet bill, Team standup, Backup database',
   },
   task: {
-    label: 'Task',
-    buttonLabel: 'Add Task',
-    hint: 'Single untimed task with optional due date and alert.',
+    label: 'Todo',
+    buttonLabel: 'Add Todo',
+    hint: 'Single untimed todo with optional due date and alert.',
     placeholder: 'e.g. Update resume, Send project proposal',
   },
 };
 
-export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
+export function TaskForm({ onAddTask, submitting, existingCategories = [], taskTypeSeed = null }) {
   const [taskType, setTaskType] = useState('timed'); // 'timed' | 'daily' | 'reminder' | 'task'
   const [title, setTitle] = useState('');
   const [categorySelect, setCategorySelect] = useState('Coding');
@@ -75,6 +75,13 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
       }
     }
   };
+
+  useEffect(() => {
+    if (taskTypeSeed?.type && TASK_TYPE_META[taskTypeSeed.type]) {
+      handleTaskTypeChange(taskTypeSeed.type);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskTypeSeed?.nonce]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -125,10 +132,10 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [] }) {
             aria-label="Task type"
             className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
           >
-            <option value="timed">Timer Task</option>
-            <option value="daily">Daily Routine Task</option>
-            <option value="reminder">Reminder Task</option>
-            <option value="task">Task</option>
+            <option value="timed">Timer</option>
+            <option value="daily">Daily Routine</option>
+            <option value="reminder">Reminder</option>
+            <option value="task">Todo</option>
           </select>
         </label>
 

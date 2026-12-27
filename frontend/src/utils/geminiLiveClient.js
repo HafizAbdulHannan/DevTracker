@@ -1,4 +1,4 @@
-import { buildGeminiLiveWsUrl, fetchAiSpeechBlob } from '../services/api.js';
+import { buildGeminiLiveWsUrl, fetchAiSpeechBlob, fetchAiSpeechStream } from '../services/api.js';
 
 const GEMINI_VOICE_STORAGE_KEY = 'devtracker_gemini_voice';
 
@@ -30,20 +30,117 @@ export function setSavedGeminiVoice(voiceId) {
 }
 
 /* =========================================================================
-   1. Gemini 2.5 Flash TTS Audio Player (for regular text chat bubbles)
+   1. Gemini 2.5 Flash TTS Audio Player (Blob Cache + Prefetch + Live PCM Stream)
    ========================================================================= */
+const TTS_BLOB_CACHE_MAX = 30;
+const ttsBlobCache = new Map();
+const ttsInFlightFetches = new Map();
+
 let activeTtsAudio = null;
 let activeTtsUrl = '';
-let activeTtsAbort = null;
+let activeStreamCtx = null;
+let activeStreamSources = new Set();
+let activeStreamAbort = null;
+let activePlayId = 0;
+
+function buildTtsKey({ text, voiceName = 'Puck', tone = 'wisdom', language = 'mix' }) {
+  return `${voiceName}|${tone}|${language}|${String(text || '').trim()}`;
+}
+
+function setTtsBlobCache(key, blob) {
+  if (ttsBlobCache.has(key)) {
+    ttsBlobCache.delete(key);
+  } else if (ttsBlobCache.size >= TTS_BLOB_CACHE_MAX) {
+    const oldestKey = ttsBlobCache.keys().next().value;
+    if (oldestKey !== undefined) ttsBlobCache.delete(oldestKey);
+  }
+  ttsBlobCache.set(key, blob);
+}
+
+function pcm16BytesToWavBlob(pcmBytes, sampleRate = 24000) {
+  const byteLength = pcmBytes.byteLength;
+  const header = new ArrayBuffer(44);
+  const view = new DataView(header);
+  const writeStr = (offset, s) => {
+    for (let i = 0; i < s.length; i += 1) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + byteLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, byteLength, true);
+  return new Blob([header, pcmBytes], { type: 'audio/wav' });
+}
+
+export function hasCachedGeminiTts(params) {
+  return ttsBlobCache.has(buildTtsKey(params || {}));
+}
+
+function getOrFetchGeminiTtsBlob({ text, voiceName = 'Puck', tone = 'wisdom', language = 'mix' }) {
+  const key = buildTtsKey({ text, voiceName, tone, language });
+  const cached = ttsBlobCache.get(key);
+  if (cached) {
+    setTtsBlobCache(key, cached);
+    return Promise.resolve(cached);
+  }
+
+  const existing = ttsInFlightFetches.get(key);
+  if (existing) return existing;
+
+  const promise = fetchAiSpeechBlob({ text, voiceName, tone, language })
+    .then((blob) => {
+      setTtsBlobCache(key, blob);
+      return blob;
+    })
+    .finally(() => {
+      ttsInFlightFetches.delete(key);
+    });
+
+  ttsInFlightFetches.set(key, promise);
+  return promise;
+}
+
+export function prefetchGeminiTts(params) {
+  if (!params || !String(params.text || '').trim()) return;
+  const key = buildTtsKey(params);
+  if (ttsBlobCache.has(key) || ttsInFlightFetches.has(key)) return;
+  getOrFetchGeminiTtsBlob(params).catch(() => {});
+}
 
 export function stopGeminiTts() {
-  if (activeTtsAbort) {
+  activePlayId += 1;
+  if (activeStreamAbort) {
     try {
-      activeTtsAbort.abort();
+      activeStreamAbort.abort();
     } catch {
       // ignore
     }
-    activeTtsAbort = null;
+    activeStreamAbort = null;
+  }
+  for (const src of activeStreamSources) {
+    try {
+      src.onended = null;
+      src.stop();
+    } catch {
+      // ignore
+    }
+  }
+  activeStreamSources.clear();
+  if (activeStreamCtx) {
+    try {
+      void activeStreamCtx.close();
+    } catch {
+      // ignore
+    }
+    activeStreamCtx = null;
   }
   if (activeTtsAudio) {
     try {
@@ -64,34 +161,204 @@ export function stopGeminiTts() {
   }
 }
 
-export async function playGeminiTts({ text, voiceName = 'Puck', tone = 'wisdom', language = 'mix', onEnd }) {
-  stopGeminiTts();
+async function playGeminiTtsStreaming(
+  { text, voiceName = 'Puck', tone = 'quote', language = 'en', onFirstAudio, onEnd },
+  playId
+) {
   const controller = new AbortController();
-  activeTtsAbort = controller;
+  activeStreamAbort = controller;
 
-  const blob = await fetchAiSpeechBlob({ text, voiceName, tone, language }, controller.signal);
-  if (activeTtsAbort !== controller) return false;
+  const res = await fetchAiSpeechStream({ text, voiceName, tone, language }, controller.signal);
+  if (playId !== activePlayId) return false;
 
-  const url = URL.createObjectURL(blob);
-  activeTtsUrl = url;
-  const audio = new Audio(url);
-  activeTtsAudio = audio;
+  const reader = res.body?.getReader();
+  if (!reader) {
+    throw new Error('ReadableStream not supported');
+  }
 
-  audio.onended = () => {
-    if (activeTtsAudio === audio) {
-      stopGeminiTts();
-      if (onEnd) onEnd();
+  const sampleRate = Number(res.headers.get('X-Audio-Sample-Rate')) || 24000;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx({ sampleRate });
+  activeStreamCtx = ctx;
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+
+  let nextPlayTime = ctx.currentTime + 0.03;
+  let startedAudio = false;
+  let streamDone = false;
+  let carry = null;
+  const collectedChunks = [];
+  let totalCollected = 0;
+
+  const schedulePcmBytes = (alignedBytes) => {
+    const sampleCount = Math.floor(alignedBytes.byteLength / 2);
+    if (sampleCount === 0) return;
+
+    const view = new DataView(
+      alignedBytes.buffer,
+      alignedBytes.byteOffset,
+      sampleCount * 2
+    );
+    const float32 = new Float32Array(sampleCount);
+    for (let i = 0; i < sampleCount; i += 1) {
+      float32[i] = view.getInt16(i * 2, true) / 32768;
+    }
+
+    const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
+    buffer.copyToChannel(float32, 0);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+
+    const startAt = Math.max(ctx.currentTime + 0.02, nextPlayTime);
+    nextPlayTime = startAt + buffer.duration;
+    activeStreamSources.add(src);
+
+    src.onended = () => {
+      activeStreamSources.delete(src);
+      if (playId !== activePlayId) return;
+      if (streamDone && activeStreamSources.size === 0) {
+        stopGeminiTts();
+        if (onEnd) onEnd();
+      }
+    };
+
+    src.start(startAt);
+
+    if (!startedAudio) {
+      startedAudio = true;
+      if (onFirstAudio) onFirstAudio();
     }
   };
-  audio.onerror = () => {
-    if (activeTtsAudio === audio) {
-      stopGeminiTts();
-      if (onEnd) onEnd();
-    }
-  };
 
-  await audio.play();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (playId !== activePlayId) {
+      try {
+        await reader.cancel();
+      } catch {
+        // ignore
+      }
+      return false;
+    }
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+
+    let combined;
+    if (carry !== null) {
+      combined = new Uint8Array(value.byteLength + 1);
+      combined[0] = carry;
+      combined.set(value, 1);
+      carry = null;
+    } else {
+      combined = value;
+    }
+
+    if (combined.byteLength % 2 === 1) {
+      carry = combined[combined.byteLength - 1];
+      combined = combined.subarray(0, combined.byteLength - 1);
+    }
+
+    if (combined.byteLength >= 2) {
+      const copy = new Uint8Array(combined);
+      collectedChunks.push(copy);
+      totalCollected += copy.byteLength;
+      schedulePcmBytes(copy);
+    }
+  }
+
+  streamDone = true;
+
+  if (totalCollected === 0) {
+    stopGeminiTts();
+    throw new Error('No audio bytes received from stream');
+  }
+
+  // Cache assembled WAV blob for instant 0ms replays
+  const merged = new Uint8Array(totalCollected);
+  let offset = 0;
+  for (const part of collectedChunks) {
+    merged.set(part, offset);
+    offset += part.byteLength;
+  }
+  const key = buildTtsKey({ text, voiceName, tone, language });
+  setTtsBlobCache(key, pcm16BytesToWavBlob(merged, sampleRate));
+
+  if (activeStreamSources.size === 0 && playId === activePlayId) {
+    stopGeminiTts();
+    if (onEnd) onEnd();
+  }
   return true;
+}
+
+export async function playGeminiTts({
+  text,
+  voiceName = 'Puck',
+  tone = 'wisdom',
+  language = 'mix',
+  playbackRate = 1,
+  stream = false,
+  onFirstAudio,
+  onEnd,
+}) {
+  stopGeminiTts();
+  const playId = activePlayId;
+  const key = buildTtsKey({ text, voiceName, tone, language });
+
+  const playBlob = async (blob) => {
+    if (playId !== activePlayId) return false;
+    const url = URL.createObjectURL(blob);
+    activeTtsUrl = url;
+    const audio = new Audio(url);
+    const clampedRate = Math.max(0.75, Math.min(1.6, Number(playbackRate) || 1));
+    audio.playbackRate = clampedRate;
+    if ('preservesPitch' in audio) audio.preservesPitch = true;
+    if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
+    if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = true;
+    activeTtsAudio = audio;
+
+    audio.onended = () => {
+      if (activeTtsAudio === audio) {
+        stopGeminiTts();
+        if (onEnd) onEnd();
+      }
+    };
+    audio.onerror = () => {
+      if (activeTtsAudio === audio) {
+        stopGeminiTts();
+        if (onEnd) onEnd();
+      }
+    };
+
+    await audio.play();
+    if (onFirstAudio) onFirstAudio();
+    return true;
+  };
+
+  // Instant 0ms playback when already cached locally
+  const cachedBlob = ttsBlobCache.get(key);
+  if (cachedBlob) {
+    setTtsBlobCache(key, cachedBlob);
+    return playBlob(cachedBlob);
+  }
+
+  // Real-time streaming path (~2s to first audio) when requested
+  if (stream && (window.AudioContext || window.webkitAudioContext)) {
+    try {
+      return await playGeminiTtsStreaming(
+        { text, voiceName, tone, language, onFirstAudio, onEnd },
+        playId
+      );
+    } catch (err) {
+      if (playId !== activePlayId) return false;
+      console.warn('[Gemini TTS stream fallback]:', err.message);
+    }
+  }
+
+  const blob = await getOrFetchGeminiTtsBlob({ text, voiceName, tone, language });
+  return playBlob(blob);
 }
 
 /* =========================================================================

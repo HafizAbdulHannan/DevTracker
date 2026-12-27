@@ -88,9 +88,9 @@ export function Navbar({
         <button
           type="button"
           onClick={() => onChangeSection('dashboard')}
-          className="flex items-center gap-2 sm:gap-2.5 text-left cursor-pointer shrink-0 min-w-0"
+          className="group flex items-center gap-2 sm:gap-2.5 text-left cursor-pointer shrink-0 min-w-0"
         >
-          <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20 shrink-0">
+          <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20 shrink-0 transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3">
             <svg viewBox="0 0 64 64" fill="none" className="h-full w-full p-1.5" aria-hidden="true">
               <path
                 d="M20 21L11 32L20 43"
@@ -211,12 +211,12 @@ export function Navbar({
           >
             {isDark ? (
               <>
-                <Sun className="h-3.5 w-3.5 text-blue-400" />
+                <Sun className="h-3.5 w-3.5 text-blue-400 transition-transform duration-300 hover:rotate-45" />
                 <span className="hidden sm:inline lg:hidden xl:inline">Light</span>
               </>
             ) : (
               <>
-                <Moon className="h-3.5 w-3.5 text-blue-600" />
+                <Moon className="h-3.5 w-3.5 text-blue-600 transition-transform duration-300 hover:-rotate-12" />
                 <span className="hidden sm:inline lg:hidden xl:inline">Dark</span>
               </>
             )}
@@ -256,7 +256,7 @@ export function Navbar({
             {profileMenuOpen ? (
               <div
                 role="menu"
-                className="absolute right-0 mt-2 w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-40"
+                className="dt-modal-in absolute right-0 mt-2 w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-40"
               >
                 {user ? (
                   <>

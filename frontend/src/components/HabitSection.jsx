@@ -207,7 +207,7 @@ export function HabitSection({
                           : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs shadow-blue-600/20'
                       }`}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className={`h-3.5 w-3.5 ${checkedToday ? 'dt-check-pop' : ''}`} />
                       <span>
                         {isAdopt
                           ? checkedToday
@@ -256,7 +256,7 @@ export function HabitSection({
                     </div>
                     <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-blue-600 transition-all duration-300"
+                        className="h-full rounded-full bg-blue-600 transition-all duration-500 ease-out"
                         style={{ width: `${pct}%` }}
                       />
                     </div>

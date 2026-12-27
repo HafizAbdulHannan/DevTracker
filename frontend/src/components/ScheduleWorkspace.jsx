@@ -399,10 +399,10 @@ export function ScheduleWorkspace({
               aria-label="Scheduled task type"
               className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
             >
-              <option value="timed">Timer Task</option>
-              <option value="daily">Daily Routine Task</option>
-              <option value="reminder">Reminder Task</option>
-              <option value="task">Task</option>
+              <option value="timed">Timer</option>
+              <option value="daily">Daily Routine</option>
+              <option value="reminder">Reminder</option>
+              <option value="task">Todo</option>
             </select>
           </label>
 

@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Quote, RefreshCw, Square, Volume2 } from 'lucide-react';
+import { Check, Copy, Loader2, Quote, RefreshCw, Volume2 } from 'lucide-react';
 import { QUOTES_AND_POETRY } from '../data/quotesPoetry.js';
 import { fetchDailyQuote, fetchRandomQuote } from '../services/api.js';
+import {
+  hasCachedGeminiTts,
+  playGeminiTts,
+  prefetchGeminiTts,
+  stopGeminiTts,
+} from '../utils/geminiLiveClient.js';
 import { formatLocalDateISO } from '../utils/reminders.js';
-import { speakText, stopSpeaking } from '../utils/speech.js';
+import { isSpeechSynthesisSupported, speakText, stopSpeaking } from '../utils/speech.js';
 
 const DAILY_QUOTE_STORAGE_KEY = 'devtracker_daily_quote_v1';
 
@@ -52,6 +58,25 @@ function saveCachedDailyQuote(dateISO, item) {
   }
 }
 
+function buildQuoteTtsParams(item) {
+  const isPoetry = item?.kind === 'poetry';
+  const hasUrdu = Boolean(item?.urdu);
+  const text = isPoetry
+    ? item?.urdu
+      ? `${item.urdu}${item.author ? `\n— ${item.author}` : ''}`
+      : item?.roman
+      ? `${item.roman}${item.author ? `. By ${item.author}` : ''}`
+      : `${item?.text || ''}${item?.author ? `. By ${item.author}` : ''}`
+    : `${item?.text || ''}${item?.author ? `. By ${item.author}` : ''}`;
+
+  return {
+    text,
+    voiceName: 'Puck',
+    tone: isPoetry ? 'poetry' : 'quote',
+    language: hasUrdu || (isPoetry && item?.roman) ? 'mix' : 'en',
+  };
+}
+
 export function QuotesPoetryWidget({ isAuthenticated = true }) {
   const [activeDate, setActiveDate] = useState(() => formatLocalDateISO());
   const [current, setCurrent] = useState(() => {
@@ -59,16 +84,22 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
     return readCachedDailyQuote(today) || pickLocalDailyFallback(today);
   });
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [loadingAudio, setLoadingAudio] = useState(false);
 
   const seenIdsRef = useRef(current?.id ? [current.id] : []);
-  const speakingRef = useRef(false);
+  const readTokenRef = useRef(0);
   const activeDateRef = useRef(activeDate);
 
-  useEffect(() => {
-    speakingRef.current = speaking;
-  }, [speaking]);
+  const stopAllReading = useCallback(() => {
+    readTokenRef.current += 1;
+    stopGeminiTts();
+    stopSpeaking();
+    setLoadingAudio(false);
+    setSpeaking(false);
+  }, []);
 
   useEffect(() => {
     activeDateRef.current = activeDate;
@@ -102,12 +133,9 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
   }, []);
 
   const handleManualRefresh = useCallback(async () => {
-    if (speakingRef.current) {
-      stopSpeaking();
-      setSpeaking(false);
-    }
+    stopAllReading();
     const today = formatLocalDateISO();
-    setLoading(true);
+    setRefreshing(true);
     try {
       const next = await fetchRandomQuote(seenIdsRef.current);
       if (next && (next.text || next.urdu)) {
@@ -121,9 +149,9 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
       saveCachedDailyQuote(today, fallback);
       seenIdsRef.current = [...seenIdsRef.current.slice(-24), fallback.id];
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
-  }, []);
+  }, [stopAllReading]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -131,9 +159,9 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
     setActiveDate(today);
     void loadForDay(today);
     return () => {
-      stopSpeaking();
+      stopAllReading();
     };
-  }, [isAuthenticated, loadForDay]);
+  }, [isAuthenticated, loadForDay, stopAllReading]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -171,25 +199,75 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
     }
   };
 
-  const handleListen = () => {
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
+  // Pre-warm Puck TTS audio in the background so Read Aloud plays immediately
+  useEffect(() => {
+    if (!isAuthenticated || loading || (!current?.text && !current?.urdu)) return undefined;
+    const timer = window.setTimeout(() => {
+      void prefetchGeminiTts(buildQuoteTtsParams(current));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, loading, current]);
+
+  const handleListen = async () => {
+    if (speaking || loadingAudio) {
+      stopAllReading();
       return;
     }
-    const spokenLine =
-      current.kind === 'poetry' && current.roman
-        ? `${current.roman}. ${current.text || ''}`
-        : `${current.text}${current.author ? `. By ${current.author}` : ''}`;
 
-    const payload = current.urdu ? { ur: current.urdu, text: spokenLine } : spokenLine;
+    const hasUrdu = Boolean(current.urdu);
+    const params = buildQuoteTtsParams(current);
+    const alreadyCached = hasCachedGeminiTts(params);
 
-    setSpeaking(true);
-    speakText(payload, {
-      mode: 'wisdom',
-      language: current.urdu ? 'ur' : 'en',
-      onEnd: () => setSpeaking(false),
-    });
+    const token = readTokenRef.current + 1;
+    readTokenRef.current = token;
+    stopGeminiTts();
+    stopSpeaking();
+    setLoadingAudio(!alreadyCached);
+    setSpeaking(false);
+
+    try {
+      const played = await playGeminiTts({
+        ...params,
+        playbackRate: 1.14,
+        stream: true,
+        onFirstAudio: () => {
+          if (readTokenRef.current === token) {
+            setLoadingAudio(false);
+            setSpeaking(true);
+          }
+        },
+        onEnd: () => {
+          if (readTokenRef.current === token) {
+            setSpeaking(false);
+            setLoadingAudio(false);
+          }
+        },
+      });
+      if (readTokenRef.current === token && !played) {
+        setLoadingAudio(false);
+        setSpeaking(false);
+      }
+    } catch {
+      if (readTokenRef.current !== token) return;
+      setLoadingAudio(false);
+      if (isSpeechSynthesisSupported()) {
+        const fallbackPayload = hasUrdu
+          ? { ur: current.urdu, text: `${current.roman || current.text || ''}` }
+          : params.text;
+        setSpeaking(true);
+        speakText(fallbackPayload, {
+          mode: 'wisdom',
+          language: hasUrdu ? 'ur' : 'en',
+          onEnd: () => {
+            if (readTokenRef.current === token) {
+              setSpeaking(false);
+            }
+          },
+        });
+      } else {
+        setSpeaking(false);
+      }
+    }
   };
 
   return (
@@ -206,17 +284,35 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={handleListen}
-            title={speaking ? 'Stop reading' : 'Read aloud'}
-            aria-label={speaking ? 'Stop reading quote' : 'Read quote aloud'}
+            onClick={() => void handleListen()}
+            title={
+              loadingAudio
+                ? 'Generating Gemini voice...'
+                : speaking
+                ? 'Stop reading'
+                : 'Read aloud (Gemini · Puck)'
+            }
+            aria-label={
+              loadingAudio
+                ? 'Generating Gemini voice'
+                : speaking
+                ? 'Stop reading quote'
+                : 'Read aloud with Gemini Puck voice'
+            }
             className={`rounded-lg p-1.5 cursor-pointer transition-colors ${
-              speaking
+              speaking || loadingAudio
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-500 hover:bg-blue-50 hover:text-blue-600'
             }`}
           >
-            {speaking ? (
-              <Square className="h-3.5 w-3.5 fill-current" />
+            {loadingAudio ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : speaking ? (
+              <span className="dt-eq-bars text-white" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
             ) : (
               <Volume2 className="h-3.5 w-3.5" />
             )}
@@ -230,7 +326,7 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
             className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600 cursor-pointer transition-colors"
           >
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 text-emerald-600 dt-check-pop" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
             )}
@@ -238,26 +334,35 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
 
           <button
             type="button"
-            disabled={loading}
+            disabled={loading || refreshing}
             onClick={() => void handleManualRefresh()}
             title="Load a new quote or poetry"
             aria-label="Refresh quote or poetry"
             className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50 cursor-pointer transition-colors"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                loading || refreshing ? 'animate-spin text-blue-600' : 'hover:rotate-90'
+              }`}
+            />
           </button>
         </div>
       </div>
 
-      {/* Quote / Poetry Body (Bigger display, clean upright typography, skeleton on load) */}
-      {loading ? (
+      {/* Quote / Poetry Body (Instant swap with smooth motion; skeleton only if empty) */}
+      {loading && !current?.text && !current?.urdu ? (
         <div className="space-y-2.5 min-h-[96px] flex flex-col justify-center" aria-label="Loading quote">
           <div className="h-4 w-full rounded dt-skeleton" />
           <div className="h-4 w-5/6 rounded dt-skeleton" />
           <div className="h-3 w-32 rounded dt-skeleton mt-2" />
         </div>
       ) : (
-        <div key={current.id || current.text} className="space-y-3 min-h-[96px] flex flex-col justify-center dt-reveal">
+        <div
+          key={current.id || current.text}
+          className={`space-y-3 min-h-[96px] flex flex-col justify-center dt-quote-swap transition-opacity duration-200 ${
+            refreshing ? 'opacity-60' : 'opacity-100'
+          }`}
+        >
           {current.urdu ? (
             <p
               dir="rtl"

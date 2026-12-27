@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import WebSocket from 'ws';
 import { formatLocalDateISO, getAllTasksRaw } from '../controllers/taskController.js';
 import { getAllHabitsRaw } from '../controllers/habitController.js';
 import { taskAppliesToDayBackend } from '../utils/reminderRules.js';
@@ -13,6 +14,8 @@ export const GEMINI_CHAT_MODELS = [
 
 export const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 export const GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
+const GEMINI_LIVE_WS_BASE =
+  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 export const GEMINI_VOICES = [
   { id: 'Puck', label: 'Puck', style: 'Warm & Expressive' },
@@ -490,6 +493,10 @@ function getToneDeliveryCue(tone, language) {
       return `${langCue}, in a calm, confident, clear coaching tone`;
     case 'motivate':
       return `${langCue}, in an energetic, inspiring, focused voice`;
+    case 'poetry':
+      return `${langCue}, reciting poetry at a lively, fluent, natural pace with warm emotion and brief crisp pauses between lines`;
+    case 'quote':
+      return `${langCue}, delivering an inspiring quote at a brisk, energetic, clear pace with confident momentum`;
     default:
       return `${langCue}, in a warm, natural conversational human voice`;
   }
@@ -596,7 +603,215 @@ router.post('/chat', async (req, res, next) => {
 });
 
 /**
- * Real Gemini Studio TTS endpoint — turns text replies into expressive human voice audio/wav.
+ * Bounded in-memory TTS audio cache + in-flight request deduplication
+ * so repeated reads and background prefetches respond instantly.
+ */
+const TTS_CACHE_MAX = 60;
+const ttsAudioCache = new Map();
+const ttsInFlight = new Map();
+
+function setTtsCache(key, wavBuf) {
+  if (ttsAudioCache.has(key)) {
+    ttsAudioCache.delete(key);
+  } else if (ttsAudioCache.size >= TTS_CACHE_MAX) {
+    const oldestKey = ttsAudioCache.keys().next().value;
+    if (oldestKey !== undefined) ttsAudioCache.delete(oldestKey);
+  }
+  ttsAudioCache.set(key, { wavBuf, cachedAt: Date.now() });
+}
+
+/**
+ * Fast Gemini Native Audio streaming synthesizer (~2s TTFB vs ~30s REST preview-tts).
+ * Sets thinkingBudget: 0 so Gemini jumps directly into reading verbatim with zero thinking stall.
+ */
+function synthesizeWithGeminiNativeAudio({ apiKey, voice, cue, text, onPcmChunk }) {
+  return new Promise((resolve, reject) => {
+    const upstreamUrl = `${GEMINI_LIVE_WS_BASE}?key=${encodeURIComponent(apiKey)}`;
+    const ws = new WebSocket(upstreamUrl);
+    const pcmChunks = [];
+    let settled = false;
+    let totalBytes = 0;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const finish = () => {
+      if (settled) return;
+      if (totalBytes === 0) {
+        fail(new Error('No audio chunks returned by Gemini Native Audio.'));
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve({ pcmBuf: Buffer.concat(pcmChunks), sampleRate: 24000 });
+    };
+
+    const timer = setTimeout(() => {
+      if (totalBytes > 0) finish();
+      else fail(new Error('Gemini Native Audio timed out.'));
+    }, 15000);
+
+    ws.on('open', () => {
+      try {
+        ws.send(
+          JSON.stringify({
+            setup: {
+              model: GEMINI_LIVE_MODEL,
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                thinkingConfig: { thinkingBudget: 0 },
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: voice,
+                    },
+                  },
+                },
+              },
+              systemInstruction: {
+                parts: [
+                  {
+                    text: `${cue}. Read ONLY the exact text provided by the user verbatim. Do not add commentary, greetings, or explanations.`,
+                  },
+                ],
+              },
+            },
+          })
+        );
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+    ws.on('message', (raw) => {
+      if (settled) return;
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      if (msg.setupComplete) {
+        try {
+          ws.send(
+            JSON.stringify({
+              clientContent: {
+                turns: [{ role: 'user', parts: [{ text }] }],
+                turnComplete: true,
+              },
+            })
+          );
+        } catch (err) {
+          fail(err);
+        }
+        return;
+      }
+
+      const parts = msg.serverContent?.modelTurn?.parts || [];
+      for (const part of parts) {
+        if (part.inlineData?.data && String(part.inlineData.mimeType || '').startsWith('audio/')) {
+          const chunk = Buffer.from(part.inlineData.data, 'base64');
+          if (chunk.length > 0) {
+            pcmChunks.push(chunk);
+            totalBytes += chunk.length;
+            if (typeof onPcmChunk === 'function') {
+              onPcmChunk(chunk);
+            }
+          }
+        }
+      }
+
+      if (msg.serverContent?.turnComplete) {
+        finish();
+      }
+    });
+
+    ws.on('error', (err) => {
+      fail(err || new Error('Gemini Native Audio WebSocket error.'));
+    });
+
+    ws.on('close', () => {
+      if (!settled) {
+        if (totalBytes > 0) finish();
+        else fail(new Error('Gemini Native Audio closed before returning audio.'));
+      }
+    });
+  });
+}
+
+async function synthesizeWithGeminiRestTts({ apiKey, voice, cue, text }) {
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                text: `${cue}. Read verbatim:\n${text}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: voice,
+              },
+            },
+          },
+        },
+      }),
+    }
+  );
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    console.warn(`[Gemini TTS] HTTP ${resp.status}:`, errText.slice(0, 180));
+    const err = new Error('Gemini TTS unavailable right now.');
+    err.statusCode = 502;
+    throw err;
+  }
+
+  const data = await resp.json();
+  const inline = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+  if (!inline?.data) {
+    const err = new Error('No audio returned by Gemini TTS.');
+    err.statusCode = 502;
+    throw err;
+  }
+
+  const pcmBuf = Buffer.from(inline.data, 'base64');
+  const rateMatch = String(inline.mimeType || '').match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+  return { pcmBuf, sampleRate };
+}
+
+/**
+ * Real Gemini Studio TTS endpoint — uses fast Native Audio first (~4-5s),
+ * falling back to REST preview-tts, with LRU WAV caching & in-flight deduplication.
  */
 router.post('/speak', async (req, res, next) => {
   try {
@@ -618,61 +833,158 @@ router.post('/speak', async (req, res, next) => {
 
     const voice = normalizeGeminiVoice(voiceName);
     const cue = getToneDeliveryCue(tone, language);
+    const cacheKey = `${voice}|${tone}|${language}|${cleanText}`;
 
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: `${cue}. Read ONLY the following message verbatim:\n\n${cleanText}`,
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: voice,
-                },
-              },
-            },
-          },
-        }),
+    const cached = ttsAudioCache.get(cacheKey);
+    if (cached) {
+      setTtsCache(cacheKey, cached.wavBuf);
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Length', String(cached.wavBuf.length));
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('X-TTS-Cache', 'HIT');
+      return res.send(cached.wavBuf);
+    }
+
+    let synthPromise = ttsInFlight.get(cacheKey);
+    if (!synthPromise) {
+      synthPromise = (async () => {
+        let result;
+        try {
+          result = await synthesizeWithGeminiNativeAudio({
+            apiKey,
+            voice,
+            cue,
+            text: cleanText,
+          });
+        } catch (nativeErr) {
+          console.warn('[Gemini Native TTS fallback]:', nativeErr.message);
+          result = await synthesizeWithGeminiRestTts({
+            apiKey,
+            voice,
+            cue,
+            text: cleanText,
+          });
+        }
+        const wavBuf = pcm16ToWavBuffer(result.pcmBuf, result.sampleRate, 1);
+        setTtsCache(cacheKey, wavBuf);
+        return wavBuf;
+      })().finally(() => {
+        ttsInFlight.delete(cacheKey);
+      });
+
+      ttsInFlight.set(cacheKey, synthPromise);
+    }
+
+    let wavBuf;
+    try {
+      wavBuf = await synthPromise;
+    } catch (synthErr) {
+      if (synthErr.statusCode) {
+        return res.status(synthErr.statusCode).json({ message: synthErr.message });
       }
-    );
-
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => '');
-      console.warn(`[Gemini TTS] HTTP ${resp.status}:`, errText.slice(0, 180));
-      return res.status(502).json({ message: 'Gemini TTS unavailable right now.' });
+      throw synthErr;
     }
-
-    const data = await resp.json();
-    const inline = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-    if (!inline?.data) {
-      return res.status(502).json({ message: 'No audio returned by Gemini TTS.' });
-    }
-
-    const pcmBuf = Buffer.from(inline.data, 'base64');
-    const rateMatch = String(inline.mimeType || '').match(/rate=(\d+)/);
-    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-    const wavBuf = pcm16ToWavBuffer(pcmBuf, sampleRate, 1);
 
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Content-Length', String(wavBuf.length));
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-TTS-Cache', 'MISS');
     return res.send(wavBuf);
   } catch (err) {
     next(err);
+  }
+});
+
+/**
+ * Low-latency streaming PCM endpoint (24 kHz Int16 mono) for instant Quotes & Poetry playback.
+ * First chunk arrives in ~2s via Gemini Native Audio (0ms on cache hit), then auto-caches as WAV.
+ */
+router.post('/speak-stream', async (req, res, next) => {
+  try {
+    const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(503).json({ message: 'GEMINI_API_KEY is not configured.' });
+    }
+
+    const { text = '', voiceName = 'Puck', tone = 'quote', language = 'en' } = req.body || {};
+    const cleanText = String(text || '')
+      .replace(/\*\*/g, '')
+      .replace(/[`#_•]/g, '')
+      .trim()
+      .slice(0, 1200);
+
+    if (!cleanText) {
+      return res.status(400).json({ message: 'Text is required for speech.' });
+    }
+
+    const voice = normalizeGeminiVoice(voiceName);
+    const cue = getToneDeliveryCue(tone, language);
+    const cacheKey = `${voice}|${tone}|${language}|${cleanText}`;
+
+    const cached = ttsAudioCache.get(cacheKey);
+    if (cached) {
+      setTtsCache(cacheKey, cached.wavBuf);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('X-Audio-Sample-Rate', '24000');
+      res.setHeader('X-TTS-Cache', 'HIT');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(cached.wavBuf.subarray(44));
+    }
+
+    let clientClosed = false;
+    let wroteAnyByte = false;
+    req.on('close', () => {
+      if (!res.writableEnded) clientClosed = true;
+    });
+
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Audio-Sample-Rate', '24000');
+    res.setHeader('X-TTS-Cache', 'MISS');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    try {
+      const { pcmBuf, sampleRate } = await synthesizeWithGeminiNativeAudio({
+        apiKey,
+        voice,
+        cue,
+        text: cleanText,
+        onPcmChunk: (chunk) => {
+          if (!clientClosed && !res.writableEnded) {
+            wroteAnyByte = true;
+            res.write(chunk);
+          }
+        },
+      });
+      if (pcmBuf.length > 0) {
+        const wavBuf = pcm16ToWavBuffer(pcmBuf, sampleRate, 1);
+        setTtsCache(cacheKey, wavBuf);
+      }
+      if (!res.writableEnded) res.end();
+    } catch (nativeErr) {
+      console.warn('[Gemini Stream TTS fallback]:', nativeErr.message);
+      if (!wroteAnyByte && !clientClosed) {
+        try {
+          const { pcmBuf, sampleRate } = await synthesizeWithGeminiRestTts({
+            apiKey,
+            voice,
+            cue,
+            text: cleanText,
+          });
+          const wavBuf = pcm16ToWavBuffer(pcmBuf, sampleRate, 1);
+          setTtsCache(cacheKey, wavBuf);
+          if (!res.writableEnded) res.end(wavBuf.subarray(44));
+          return;
+        } catch (restErr) {
+          console.warn('[Gemini Stream REST fallback failed]:', restErr.message);
+        }
+      }
+      if (!res.writableEnded) res.end();
+    }
+  } catch (err) {
+    if (!res.headersSent) next(err);
+    else if (!res.writableEnded) res.end();
   }
 });
 
