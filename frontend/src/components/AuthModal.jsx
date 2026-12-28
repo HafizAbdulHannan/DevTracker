@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildOAuthStartUrl,
+  fetchOAuthProviders,
   loginUser,
   requestPasswordResetEmail,
   resetPasswordWithCode,
@@ -58,16 +60,21 @@ export function AuthModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [needsReactivate, setNeedsReactivate] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState({ github: false, google: false });
 
   useEffect(() => {
-    if (isOpen) {
-      setMode(initialMode);
-      setResetStep('request');
-      setOtp('');
-      setResetInfo('');
-      setError('');
-      setNeedsReactivate(false);
-    }
+    if (!isOpen) return;
+    setMode(initialMode);
+    setResetStep('request');
+    setOtp('');
+    setResetInfo('');
+    setError('');
+    setNeedsReactivate(false);
+    fetchOAuthProviders()
+      .then((res) => {
+        if (res) setOauthProviders({ github: Boolean(res.github), google: Boolean(res.google) });
+      })
+      .catch(() => {});
   }, [isOpen, initialMode]);
 
   useEffect(() => {
@@ -687,6 +694,54 @@ export function AuthModal({
               ? 'Create Account'
               : 'Login'}
           </button>
+
+          {/* OAuth 2.0 Quick Sign-In (Continue with GitHub / Google) */}
+          <div className="pt-2 space-y-2">
+            <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" />
+              <span>Or continue with</span>
+              <span className="h-px flex-1 bg-slate-200" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!oauthProviders.github) {
+                    setError('GitHub OAuth requires GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET in backend/.env.');
+                    return;
+                  }
+                  window.location.href = buildOAuthStartUrl('github');
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:border-blue-300 hover:bg-slate-50 cursor-pointer transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current shrink-0" aria-hidden="true">
+                  <path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.67 0-1.25.45-2.27 1.18-3.07-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.17a10.9 10.9 0 0 1 5.77 0c2.2-1.48 3.16-1.17 3.16-1.17.63 1.59.24 2.76.12 3.05.74.8 1.18 1.82 1.18 3.07 0 4.4-2.69 5.38-5.25 5.66.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z" />
+                </svg>
+                <span>GitHub</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!oauthProviders.google) {
+                    setError('Google OAuth requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in backend/.env.');
+                    return;
+                  }
+                  window.location.href = buildOAuthStartUrl('google');
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:border-blue-300 hover:bg-slate-50 cursor-pointer transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.56-5.17 3.56-8.83Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.08.72-2.46 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24Z" />
+                  <path fill="#FBBC05" d="M5.28 14.3a7.17 7.17 0 0 1 0-4.6V6.59H1.28a12 12 0 0 0 0 10.82l4-3.11Z" />
+                  <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.6 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.59l4 3.11c.95-2.84 3.6-4.95 6.72-4.95Z" />
+                </svg>
+                <span>Google</span>
+              </button>
+            </div>
+          </div>
 
           <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
             <ShieldCheck className="h-3.5 w-3.5 text-blue-600 shrink-0" />

@@ -386,7 +386,11 @@ export function fetchLiveVideoTips({ scope = 'All', refresh = false } = {}) {
   return request(`/dev-hub/videos${qs ? `?${qs}` : ''}`);
 }
 
-// Community & Support Submissions API (Contact, Feedback, Reviews, Questions, Suggestions)
+// Community & Support Submissions API (Contact, Feedback, Reviews, Questions, Suggestions, Reports)
+export function fetchPublicReviews() {
+  return request('/community/public-reviews');
+}
+
 export function fetchCommunitySubmissions(type) {
   return request(`/community?type=${encodeURIComponent(type)}`);
 }
@@ -407,5 +411,62 @@ export function toggleSuggestionUpvote(id) {
 export function deleteCommunitySubmission(id) {
   return request(`/community/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+// OAuth 2.0 Providers (GitHub & Google)
+export function fetchOAuthProviders() {
+  return request('/auth/oauth/providers');
+}
+
+export function buildOAuthStartUrl(provider) {
+  if (API_BASE.startsWith('http://') || API_BASE.startsWith('https://')) {
+    return `${API_BASE.replace(/\/$/, '')}/auth/oauth/${encodeURIComponent(provider)}`;
+  }
+  if (import.meta.env.DEV) {
+    return `http://localhost:5000/api/auth/oauth/${encodeURIComponent(provider)}`;
+  }
+  return `${API_BASE}/auth/oauth/${encodeURIComponent(provider)}`;
+}
+
+// Daily AI & Voice Usage Quota
+export function fetchAiUsage() {
+  return request('/ai/usage');
+}
+
+// Owner Admin Panel API
+export function fetchAdminOverview() {
+  return request('/admin/overview');
+}
+
+export function fetchAdminSubmissions({ type = 'all', status = 'all' } = {}) {
+  const params = new URLSearchParams();
+  if (type && type !== 'all') params.set('type', type);
+  if (status && status !== 'all') params.set('status', status);
+  const qs = params.toString();
+  return request(`/admin/submissions${qs ? `?${qs}` : ''}`);
+}
+
+export function updateAdminSubmission(id, payload) {
+  return request(`/admin/submissions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminSubmission(id) {
+  return request(`/admin/submissions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchAdminUsers() {
+  return request('/admin/users');
+}
+
+export function updateAdminUser(id, payload) {
+  return request(`/admin/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   });
 }

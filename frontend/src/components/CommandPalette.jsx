@@ -37,7 +37,9 @@ export function CommandPalette({
   onNavigate,
   onToggleTheme,
   onOpenAccount,
+  onOpenAdmin,
   onRefresh,
+  isAdmin = false,
 }) {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
@@ -173,6 +175,18 @@ export function CommandPalette({
         icon: Settings,
         run: onOpenAccount,
       },
+      ...(isAdmin && onOpenAdmin
+        ? [
+            {
+              id: 'act-admin',
+              group: 'Actions',
+              label: 'Owner Admin Panel',
+              hint: 'Manage bug reports, reviews, users & Pro plans',
+              icon: ShieldCheck,
+              run: onOpenAdmin,
+            },
+          ]
+        : []),
       {
         id: 'act-refresh',
         group: 'Actions',
@@ -225,7 +239,7 @@ export function CommandPalette({
     return [...base, ...taskItems, ...habitItems]
       .filter((it) => `${it.label} ${it.hint} ${it.group}`.toLowerCase().includes(q))
       .slice(0, 18);
-  }, [query, theme, tasks, habits, onNavigate, onToggleTheme, onOpenAccount, onRefresh]);
+  }, [query, theme, tasks, habits, isAdmin, onNavigate, onToggleTheme, onOpenAccount, onOpenAdmin, onRefresh]);
 
   useEffect(() => {
     setActiveIdx(0);

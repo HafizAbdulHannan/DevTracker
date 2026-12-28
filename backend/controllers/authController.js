@@ -11,12 +11,12 @@ import { getLocalUsers, setLocalUsers } from '../utils/localStore.js';
 import { deleteAllTasksForUser, getAllTasksRaw } from './taskController.js';
 import { deleteAllHabitsForUser, getAllHabitsRaw } from './habitController.js';
 import { deleteAllSnippetsForUser } from '../routes/compilerRoutes.js';
-import {
-  deleteAllSubmissionsForUser,
-  getSubmissionsForUserRaw,
-} from '../routes/communityRoutes.js';
+import { deleteAllSubmissionsForUser } from '../routes/communityRoutes.js';
 import Snippet from '../models/Snippet.js';
 import { isEmailConfigured, sendPasswordResetEmail } from '../services/notificationService.js';
+import { isAdminEmail, isLifetimeProEmail } from '../middleware/authMiddleware.js';
+import { normalizeDailyUsage } from '../utils/aiQuota.js';
+import { getSubmissionsForUserRaw } from '../routes/communityRoutes.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const OTP_EXPIRY_MINUTES = 10;
@@ -80,6 +80,9 @@ function normalizePreferences(raw = {}, existing = {}) {
 
 function sanitizeUser(user) {
   if (!user) return null;
+  const isAdmin = Boolean(user.isAdmin) || isAdminEmail(user.email);
+  const lifetimePro = Boolean(user.lifetimePro) || isLifetimeProEmail(user.email);
+  const plan = isAdmin || lifetimePro || user.plan === 'pro' ? 'pro' : 'free';
   return {
     id: String(user._id),
     name: user.name,
@@ -87,6 +90,15 @@ function sanitizeUser(user) {
     role: user.role || 'Developer',
     bio: user.bio || '',
     status: user.status || 'active',
+    isAdmin,
+    plan,
+    lifetimePro,
+    oauthLinked: {
+      github: Boolean(user.oauthProviders?.githubId),
+      google: Boolean(user.oauthProviders?.googleId),
+      githubUsername: user.oauthProviders?.githubUsername || '',
+    },
+    aiUsage: normalizeDailyUsage(user.aiUsage),
     emailRemindersEnabled: user.emailRemindersEnabled !== false,
     timezone: user.timezone || 'Asia/Karachi',
     preferences: normalizePreferences(user.preferences),
@@ -98,7 +110,7 @@ function sanitizeUser(user) {
   };
 }
 
-function buildAuthResponse(user) {
+export function buildAuthResponse(user) {
   const safe = sanitizeUser(user);
   const token = signJwt({
     sub: safe.id,

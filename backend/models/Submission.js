@@ -77,6 +77,22 @@ const submissionSchema = new mongoose.Schema(
       enum: ['open', 'reviewed', 'planned', 'answered'],
       default: 'open',
     },
+    adminReply: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 2000,
+    },
+    repliedAt: {
+      type: Date,
+      default: null,
+    },
+    repliedBy: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 80,
+    },
     upvotes: {
       type: [String],
       default: [],

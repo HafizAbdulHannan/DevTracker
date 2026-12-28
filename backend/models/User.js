@@ -56,6 +56,30 @@ const userSchema = new mongoose.Schema(
       enum: ['active', 'deactivated'],
       default: 'active',
     },
+    isAdmin: {
+      type: Boolean,
+      default: false,
+    },
+    plan: {
+      type: String,
+      enum: ['free', 'pro'],
+      default: 'free',
+    },
+    lifetimePro: {
+      type: Boolean,
+      default: false,
+    },
+    oauthProviders: {
+      githubId: { type: String, default: '' },
+      googleId: { type: String, default: '' },
+      githubUsername: { type: String, default: '' },
+    },
+    aiUsage: {
+      dateISO: { type: String, default: '' },
+      chatCount: { type: Number, default: 0 },
+      ttsCount: { type: Number, default: 0 },
+      liveSeconds: { type: Number, default: 0 },
+    },
     emailRemindersEnabled: {
       type: Boolean,
       default: true,

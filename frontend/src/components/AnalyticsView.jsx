@@ -65,6 +65,8 @@ export function AnalyticsView({
   habits,
   refreshKey,
   initialScope = '',
+  weekStartsOn = 'monday',
+  userName = '',
   onToggleTaskDate,
   onToggleHabitDate,
 }) {
@@ -150,9 +152,17 @@ export function AnalyticsView({
     [viewYear, viewMonth]
   );
 
+  const weekdaysHeader = useMemo(
+    () =>
+      weekStartsOn === 'sunday'
+        ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        : CALENDAR_WEEKDAYS,
+    [weekStartsOn]
+  );
+
   const gridCells = useMemo(() => {
     const firstDayJS = new Date(viewYear, viewMonth, 1).getDay();
-    const leadingBlanks = (firstDayJS + 6) % 7;
+    const leadingBlanks = weekStartsOn === 'sunday' ? firstDayJS : (firstDayJS + 6) % 7;
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
 
     const cells = [];
@@ -170,7 +180,7 @@ export function AnalyticsView({
       });
     }
     return cells;
-  }, [viewYear, viewMonth, calendarData]);
+  }, [viewYear, viewMonth, calendarData, weekStartsOn]);
 
   const monthStats = useMemo(() => {
     const dayValues = Object.values(calendarData?.days || {});
@@ -366,6 +376,24 @@ export function AnalyticsView({
 
   return (
     <div className="space-y-6 sm:space-y-8 dt-reveal">
+      {/* Executive PDF Print Header (only visible when printing / saving PDF) */}
+      <div className="hidden print:block border-b border-slate-300 pb-4 mb-4">
+        <div className="flex items-end justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
+              DevTracker Analytics Report
+            </p>
+            <h1 className="text-2xl font-bold text-slate-900">
+              {activeTabMeta.label} Performance Summary
+            </h1>
+          </div>
+          <div className="text-right text-xs text-slate-600">
+            {userName ? <p className="font-semibold text-slate-900">{userName}</p> : null}
+            <p>{formatLongDate(todayISO)}</p>
+          </div>
+        </div>
+      </div>
+
       {/* 4-OPTION ANALYTICS SWITCHER + EXPORT / PRINT ACTIONS */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
         <div
@@ -503,7 +531,7 @@ export function AnalyticsView({
 
           {/* Weekday Labels */}
           <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center">
-            {CALENDAR_WEEKDAYS.map((day) => (
+            {weekdaysHeader.map((day) => (
               <div
                 key={day}
                 className="py-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400"

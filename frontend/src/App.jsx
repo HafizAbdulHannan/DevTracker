@@ -53,6 +53,12 @@ const DeveloperHub = lazy(() =>
 const SettingsWorkspace = lazy(() =>
   import('./components/SettingsWorkspace.jsx').then((m) => ({ default: m.SettingsWorkspace }))
 );
+const AdminWorkspace = lazy(() =>
+  import('./components/AdminWorkspace.jsx').then((m) => ({ default: m.AdminWorkspace }))
+);
+const LandingPage = lazy(() =>
+  import('./components/LandingPage.jsx').then((m) => ({ default: m.LandingPage }))
+);
 const DailyTaskHistoryModal = lazy(() =>
   import('./components/DailyTaskHistoryModal.jsx').then((m) => ({
     default: m.DailyTaskHistoryModal,
@@ -111,6 +117,10 @@ const SECTION_META = {
   settings: {
     title: 'Privacy & Settings',
     subtitle: 'Manage your profile, role, voice preferences, notifications, privacy, data, and security.',
+  },
+  admin: {
+    title: 'Owner Admin Panel',
+    subtitle: 'Manage bug reports, community submissions, users, Pro plans, and daily AI usage.',
   },
 };
 
@@ -284,6 +294,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const handleOpenAdmin = useCallback(() => {
+    setSection('admin');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const handleOpenInfo = useCallback(
     (pageId = 'about') => {
       const normalized = pageId === 'privacy' ? 'privacy-policy' : pageId;
@@ -391,16 +406,36 @@ export default function App() {
     return () => setUnauthorizedHandler(null);
   }, [resetWorkspaceState]);
 
-  // Restore saved auth session on startup; only load data if authenticated
+  // Restore saved auth session (or handle OAuth callback token in URL) on startup
   useEffect(() => {
     let mounted = true;
     async function bootstrap() {
-      const token = getStoredToken();
+      const params = new URLSearchParams(window.location.search);
+      const oauthToken = params.get('oauth_token');
+      const oauthProvider = params.get('oauth_provider');
+      const oauthError = params.get('oauth_error');
+
+      if (oauthToken || oauthError) {
+        window.history.replaceState({}, document.title, window.location.pathname || '/');
+      }
+
+      if (oauthError && mounted) {
+        setAuthNotice(oauthError);
+      }
+
+      if (oauthToken) {
+        setStoredToken(oauthToken);
+      }
+
+      const token = oauthToken || getStoredToken();
       if (token) {
         try {
           const res = await fetchCurrentUser();
           if (mounted && res?.user) {
             setUser(res.user);
+            if (oauthProvider) {
+              setStatusNotice(`Signed in with ${oauthProvider === 'github' ? 'GitHub' : 'Google'} as ${res.user.email}.`);
+            }
             setAuthChecked(true);
             const localTz = Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
             if (localTz && res.user.timezone !== localTz) {
@@ -947,18 +982,91 @@ export default function App() {
 
   const isLocked = !user;
 
+  if (authChecked && isLocked) {
+    return (
+      <div className="min-h-[100dvh] bg-slate-50 text-slate-900">
+        <Suspense fallback={<SectionSkeleton />}>
+          <LandingPage
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
+            onOpenAuth={handleOpenAuth}
+            notice={authNotice}
+            canInstallPwa={!isStandalonePwa}
+            onInstallPwa={handleInstallPwa}
+          />
+        </Suspense>
+
+        <AuthModal
+          isOpen={authModalOpen}
+          initialMode={authModalMode}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={handleAuthSuccess}
+        />
+
+        {installGuideOpen ? (
+          <div
+            className="dt-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 dark:bg-slate-950/70 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setInstallGuideOpen(false);
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Install DevTracker app"
+          >
+            <div className="dt-modal-in w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shrink-0">
+                    <Download className="h-4.5 w-4.5" />
+                  </span>
+                  <div>
+                    <h2 className="font-display text-base font-bold text-slate-900">Install DevTracker</h2>
+                    <p className="text-xs text-slate-500">Add DevTracker to your desktop or home screen.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInstallGuideOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-2.5 text-xs text-slate-600">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                  <p className="font-semibold text-slate-900">Chrome / Edge (Desktop)</p>
+                  <p>Click the install icon in the right side of the address bar, or open menu → Save and share → Install DevTracker.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                  <p className="font-semibold text-slate-900">Android (Chrome)</p>
+                  <p>Tap the three-dot menu → Install app or Add to Home screen.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                  <p className="font-semibold text-slate-900">iPhone / iPad (Safari)</p>
+                  <p>Tap the Share button → Add to Home Screen → Add.</p>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setInstallGuideOpen(false)}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  Got it
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="relative min-h-[100dvh] bg-slate-50 text-slate-900">
-      {/* Entire Website — blurred & non-interactive whenever user is not logged in */}
-      <div
-        aria-hidden={isLocked}
-        inert={isLocked}
-        className={`min-h-[100dvh] flex flex-col bg-slate-50 text-slate-900 transition-all duration-300 ${
-          isLocked
-            ? 'blur-md scale-[1.005] pointer-events-none select-none max-h-[100dvh] overflow-hidden'
-            : ''
-        }`}
-      >
+      <div className="min-h-[100dvh] flex flex-col bg-slate-50 text-slate-900">
         <Navbar
           section={section}
           onChangeSection={setSection}
@@ -975,6 +1083,7 @@ export default function App() {
           user={user}
           onOpenAuth={handleOpenAuth}
           onOpenAccount={handleOpenSettings}
+          onOpenAdmin={handleOpenAdmin}
           onLogout={handleLogout}
           onOpenCommandPalette={() => setCommandOpen(true)}
           canInstallPwa={!isStandalonePwa}
@@ -1000,7 +1109,7 @@ export default function App() {
               <BarChart3 className="h-3.5 w-3.5 text-blue-600" />
               <span>Open Analytics</span>
             </button>
-          ) : section === 'analytics' || section === 'settings' ? (
+          ) : section === 'analytics' || section === 'settings' || section === 'admin' ? (
             <button
               type="button"
               onClick={() => setSection('dashboard')}
@@ -1184,6 +1293,7 @@ export default function App() {
                   tasks={tasks}
                   submitting={submitting}
                   existingCategories={existingCategories}
+                  preferences={user?.preferences}
                   onAddTask={handleAddTask}
                   onToggleComplete={handleToggleComplete}
                   onDelete={handleDeleteTask}
@@ -1196,6 +1306,8 @@ export default function App() {
                   submitting={submitting}
                   existingCategories={existingCategories}
                   taskTypeSeed={taskFormTypeSeed}
+                  defaultFocusMinutes={user?.preferences?.defaultFocusMinutes || 30}
+                  timeFormat={user?.preferences?.timeFormat || '12h'}
                 />
 
                 {/* Clean Filter & Search Toolbar */}
@@ -1295,6 +1407,7 @@ export default function App() {
                         <TaskItem
                           key={task._id}
                           task={task}
+                          timeFormat={user?.preferences?.timeFormat || '12h'}
                           isRunning={running}
                           elapsedSeconds={running ? activeTimer.elapsedSeconds : 0}
                           onToggleComplete={handleToggleComplete}
@@ -1323,6 +1436,8 @@ export default function App() {
               habits={habits}
               refreshKey={calendarRefreshKey}
               initialScope={analyticsScopeJump}
+              weekStartsOn={user?.preferences?.weekStartsOn || 'monday'}
+              userName={user?.name || ''}
               onToggleTaskDate={handleToggleTaskDate}
               onToggleHabitDate={handleToggleHabitCheckin}
             />
@@ -1347,7 +1462,13 @@ export default function App() {
         {/* VIEW 4: ROLE HUB — DEVELOPER (Compiler | Tools | Tips & Tricks | Live News) */}
         {section === 'developer' ? (
           <Suspense fallback={<SectionSkeleton />}>
-            <DeveloperHub initialTab={developerTab} initialLanguage={compilerLangJump} />
+            <DeveloperHub
+              initialTab={developerTab}
+              initialLanguage={compilerLangJump}
+              isAuthenticated={Boolean(user)}
+              rememberDrafts={user?.preferences?.rememberCompilerDrafts !== false}
+              onRequestAuth={handleOpenAuth}
+            />
           </Suspense>
         ) : null}
 
@@ -1365,33 +1486,25 @@ export default function App() {
             />
           </Suspense>
         ) : null}
+
+        {/* VIEW 6: OWNER ADMIN PANEL (Protected: user.isAdmin only) */}
+        {section === 'admin' && user?.isAdmin ? (
+          <Suspense fallback={<SectionSkeleton />}>
+            <AdminWorkspace currentUser={user} />
+          </Suspense>
+        ) : null}
       </main>
 
       <Footer onOpenInfo={handleOpenInfo} onOpenSettings={() => handleOpenSettings('profile')} />
       </div>
 
-      {/* Full-Page Auth Gate when logged out ("Please Login to Continue") */}
-      {authChecked && isLocked ? (
-        <AuthModal
-          isOpen
-          required
-          initialMode="login"
-          notice={authNotice}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
-          onAuthSuccess={handleAuthSuccess}
-        />
-      ) : null}
-
       {/* Switch Account Modal when already signed in */}
-      {!isLocked ? (
-        <AuthModal
-          isOpen={authModalOpen}
-          initialMode={authModalMode}
-          onClose={() => setAuthModalOpen(false)}
-          onAuthSuccess={handleAuthSuccess}
-        />
-      ) : null}
+      <AuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthSuccess={handleAuthSuccess}
+      />
 
       {/* Full History Modal Since Task Creation (Lazy-loaded) */}
       {historyTask ? (
@@ -1424,6 +1537,8 @@ export default function App() {
             onNavigate={handleSmartNavigate}
             onToggleTheme={handleToggleTheme}
             onOpenAccount={handleOpenSettings}
+            onOpenAdmin={handleOpenAdmin}
+            isAdmin={Boolean(user?.isAdmin)}
             onRefresh={loadAll}
           />
         </Suspense>

@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { transform as sucraseTransform } from 'sucrase';
 import Snippet from '../models/Snippet.js';
 import { getDbStatus } from '../config/db.js';
+import { requireAuth } from '../middleware/authMiddleware.js';
 
 const router = Router();
 
@@ -839,8 +840,8 @@ router.post('/transform', (req, res) => {
 
 router.post('/run', async (req, res, next) => {
   try {
-    const userId = req.user?.id || 'anon';
-    if (!checkRunRateLimit(userId)) {
+    const rateKey = req.user?.id || req.ip || 'guest';
+    if (!checkRunRateLimit(rateKey)) {
       return res.status(429).json({
         message: 'Rate limit reached (35 runs per minute). Please wait a few seconds.',
       });
@@ -913,7 +914,7 @@ export async function deleteAllSnippetsForUser(userId) {
   }
 }
 
-router.get('/snippets', async (req, res, next) => {
+router.get('/snippets', requireAuth, async (req, res, next) => {
   try {
     const userId = req.user.id;
     if (getDbStatus() === 'mongodb') {
@@ -932,7 +933,7 @@ router.get('/snippets', async (req, res, next) => {
   }
 });
 
-router.post('/snippets', async (req, res, next) => {
+router.post('/snippets', requireAuth, async (req, res, next) => {
   try {
     const userId = req.user.id;
     const title = String(req.body?.title || '').trim().slice(0, 100);
@@ -978,7 +979,7 @@ router.post('/snippets', async (req, res, next) => {
   }
 });
 
-router.patch('/snippets/:id', async (req, res, next) => {
+router.patch('/snippets/:id', requireAuth, async (req, res, next) => {
   try {
     const userId = req.user.id;
     const { id } = req.params;
@@ -1028,7 +1029,7 @@ router.patch('/snippets/:id', async (req, res, next) => {
   }
 });
 
-router.delete('/snippets/:id', async (req, res, next) => {
+router.delete('/snippets/:id', requireAuth, async (req, res, next) => {
   try {
     const userId = req.user.id;
     const { id } = req.params;

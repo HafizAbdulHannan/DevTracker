@@ -72,15 +72,33 @@ function derivePurpose(description = '', category = '') {
   return 'Streamlining daily engineering, debugging, and open-source workflows';
 }
 
+const SPAM_REPO_RE = /\b(vpn|fanqiang|shadowsocks|v2ray|trojan|clash|crack|keygen|pirat|torrent|warez|bypass|unblock|free-proxy|tizi|ssr|gfw)\b/i;
+
+export function isCleanDeveloperRepo(repo = {}) {
+  const name = String(repo?.name || '');
+  const desc = String(repo?.description || '');
+  const topics = Array.isArray(repo?.topics) ? repo.topics.join(' ') : '';
+  const combined = `${name} ${desc} ${topics}`;
+  if (!name || SPAM_REPO_RE.test(combined)) return false;
+  // Require meaningful English/Latin text so feed stays readable for our audience
+  const latinMatches = combined.match(/[A-Za-z]/g) || [];
+  if (latinMatches.length < 6) return false;
+  // Exclude noisy CJK-dominant descriptions
+  const nonLatinMatches = desc.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g) || [];
+  if (desc.length > 0 && nonLatinMatches.length / desc.length > 0.25) return false;
+  return true;
+}
+
 async function fetchLiveTools() {
+  const sinceDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [ghAiRes, ghDevRes, showHnRes] = await Promise.allSettled([
     fetchJsonWithTimeout(
-      'https://api.github.com/search/repositories?q=topic:ai-tools+stars:>300&sort=updated&order=desc&per_page=14',
+      `https://api.github.com/search/repositories?q=${encodeURIComponent(`topic:ai-tools stars:>500 pushed:>=${sinceDate}`)}&sort=stars&order=desc&per_page=18`,
       6500,
       { Accept: 'application/vnd.github+json' }
     ),
     fetchJsonWithTimeout(
-      'https://api.github.com/search/repositories?q=topic:developer-tools+stars:>300&sort=updated&order=desc&per_page=12',
+      `https://api.github.com/search/repositories?q=${encodeURIComponent(`topic:developer-tools stars:>500 pushed:>=${sinceDate}`)}&sort=stars&order=desc&per_page=18`,
       6500,
       { Accept: 'application/vnd.github+json' }
     ),
@@ -95,6 +113,7 @@ async function fetchLiveTools() {
   const pushRepoList = (res, sourceLabel) => {
     if (res.status !== 'fulfilled' || !Array.isArray(res.value?.items)) return;
     for (const repo of res.value.items) {
+      if (!isCleanDeveloperRepo(repo)) continue;
       const targetUrl = repo.homepage && /^https?:\/\//i.test(repo.homepage) ? repo.homepage : repo.html_url;
       if (!targetUrl || !repo.name) continue;
       const desc = String(repo.description || 'Active open-source project trending on GitHub.').trim();

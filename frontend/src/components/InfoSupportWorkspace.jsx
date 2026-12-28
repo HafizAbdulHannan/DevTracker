@@ -868,6 +868,16 @@ export function InfoSupportWorkspace({
                           Device: {item.diagnostics}
                         </p>
                       ) : null}
+                      {item.adminReply ? (
+                        <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs space-y-1">
+                          <p className="font-semibold text-blue-800">
+                            Official Reply{item.repliedBy ? ` · ${item.repliedBy}` : ''}
+                          </p>
+                          <p className="text-slate-700 leading-relaxed whitespace-pre-line">
+                            {item.adminReply}
+                          </p>
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>

@@ -184,6 +184,7 @@ export function DashboardView({
           key={task._id}
           task={task}
           compact
+          timeFormat={user?.preferences?.timeFormat || '12h'}
           isRunning={running}
           elapsedSeconds={running ? activeTimer.elapsedSeconds : 0}
           onToggleComplete={onToggleComplete}
@@ -332,16 +333,14 @@ export function DashboardView({
                     </div>
 
                     <ChevronDown
-                      className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
-                        grp.open ? 'rotate-180 text-blue-600' : ''
-                      }`}
+                      className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${grp.open ? 'rotate-180 text-blue-600' : ''
+                        }`}
                     />
                   </button>
 
                   <div
-                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
-                      grp.open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                    }`}
+                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${grp.open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                      }`}
                   >
                     <div className="overflow-hidden">{grp.content}</div>
                   </div>
@@ -393,7 +392,10 @@ export function DashboardView({
 
       {/* Right Column (lg:col-span-5): Quotes & Poetry + DevTracker AI Companion */}
       <aside className="lg:col-span-5 space-y-5 sm:space-y-6 min-w-0">
-        <QuotesPoetryWidget isAuthenticated={isAuthenticated} />
+        <QuotesPoetryWidget
+          isAuthenticated={isAuthenticated}
+          cacheQuotes={user?.preferences?.cacheDailyQuotes !== false}
+        />
         <AiCoachWidget
           key={user?.id || 'locked'}
           user={user}

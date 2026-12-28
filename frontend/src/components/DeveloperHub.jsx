@@ -12,7 +12,13 @@ const DEV_MODULES = [
   { id: 'news', label: 'Developer News', icon: Newspaper },
 ];
 
-export function DeveloperHub({ initialTab = 'compiler', initialLanguage = '' }) {
+export function DeveloperHub({
+  initialTab = 'compiler',
+  initialLanguage = '',
+  isAuthenticated = true,
+  rememberDrafts = true,
+  onRequestAuth,
+}) {
   const [activeTab, setActiveTab] = useState(() =>
     DEV_MODULES.some((m) => m.id === initialTab) ? initialTab : 'compiler'
   );
@@ -55,7 +61,12 @@ export function DeveloperHub({ initialTab = 'compiler', initialLanguage = '' }) 
       </div>
 
       {activeTab === 'compiler' ? (
-        <CompilerWorkspace initialLanguage={initialLanguage} />
+        <CompilerWorkspace
+          initialLanguage={initialLanguage}
+          isAuthenticated={isAuthenticated}
+          rememberDrafts={rememberDrafts}
+          onRequestAuth={onRequestAuth}
+        />
       ) : activeTab === 'tools' ? (
         <DeveloperTools />
       ) : activeTab === 'tips' ? (

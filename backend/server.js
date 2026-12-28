@@ -6,9 +6,12 @@ import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import { connectDB, getDbStatus } from './config/db.js';
-import { requireAuth } from './middleware/authMiddleware.js';
+import { optionalAuth, requireAdmin, requireAuth } from './middleware/authMiddleware.js';
 import { securityHeaders } from './middleware/securityMiddleware.js';
+import { captureServerException, isSentryConfigured } from './utils/sentry.js';
 import authRoutes from './routes/authRoutes.js';
+import oauthRoutes from './routes/oauthRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
 import habitRoutes from './routes/habitRoutes.js';
 import calendarRoutes from './routes/calendarRoutes.js';
@@ -58,11 +61,14 @@ app.get('/api/health', (_req, res) => {
     stack: 'MERN (MongoDB, Express.js, React.js, Node.js)',
     database: getDbStatus(),
     geminiLive: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+    sentryConfigured: isSentryConfigured(),
     timestamp: new Date().toISOString(),
   });
 });
 
+app.use('/api/auth/oauth', oauthRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/admin', requireAuth, requireAdmin, adminRoutes);
 app.use('/api/tasks', requireAuth, taskRoutes);
 app.use('/api/habits', requireAuth, habitRoutes);
 app.use('/api/calendar', requireAuth, calendarRoutes);
@@ -70,10 +76,10 @@ app.use('/api/analytics', requireAuth, analyticsRoutes);
 app.use('/api/ai', requireAuth, aiRoutes);
 app.use('/api/quotes', requireAuth, quotesRoutes);
 app.use('/api/reminders', requireAuth, reminderRoutes);
-app.use('/api/compiler', requireAuth, compilerRoutes);
-app.use('/api/dev-news', requireAuth, devNewsRoutes);
-app.use('/api/dev-hub', requireAuth, devHubRoutes);
-app.use('/api/community', requireAuth, communityRoutes);
+app.use('/api/compiler', optionalAuth, compilerRoutes);
+app.use('/api/dev-news', optionalAuth, devNewsRoutes);
+app.use('/api/dev-hub', optionalAuth, devHubRoutes);
+app.use('/api/community', communityRoutes);
 
 // Single-origin production frontend serving (when built frontend/dist exists)
 const frontendDistDir = path.resolve(__dirname, '..', 'frontend', 'dist');
@@ -112,8 +118,9 @@ if (shouldServeFrontend) {
   console.log(`[DevTracker] Serving production frontend from ${frontendDistDir}`);
 }
 
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   console.error('[Server Error]', err);
+  captureServerException(err, req);
   res.status(500).json({ message: err.message || 'Internal server error' });
 });
 

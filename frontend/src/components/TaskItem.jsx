@@ -33,6 +33,7 @@ export function TaskItem({
   isRunning,
   elapsedSeconds = 0,
   compact = false,
+  timeFormat = '12h',
   onToggleComplete,
   onMarkFailed,
   onRestoreTask,
@@ -456,7 +457,7 @@ export function TaskItem({
                     title="Click to pause or resume reminder"
                   >
                     <Bell className="h-3 w-3" />
-                    <span>{formatReminderLabel(reminder, task.scheduledDate)}</span>
+                    <span>{formatReminderLabel(reminder, task.scheduledDate, timeFormat)}</span>
                   </button>
                 ) : (
                   <button

@@ -9,6 +9,7 @@ import {
   GEMINI_LIVE_MODEL,
   normalizeGeminiVoice,
 } from '../routes/aiRoutes.js';
+import { consumeAiQuota, getUserQuotaStatus } from '../utils/aiQuota.js';
 
 const GEMINI_LIVE_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -94,8 +95,23 @@ async function startLiveSession(clientWs, { user, apiKey, voiceName, lockedLang 
   let geminiWs = null;
   let geminiReady = false;
   let pingTimer = null;
+  let capTimer = null;
+  let sessionStartedAt = 0;
+  let usagePersisted = false;
+
+  const persistUsedSeconds = () => {
+    if (usagePersisted || !sessionStartedAt) return;
+    usagePersisted = true;
+    const elapsedSec = Math.max(1, Math.round((Date.now() - sessionStartedAt) / 1000));
+    void consumeAiQuota(user.id, 'liveSeconds', elapsedSec).catch(() => {});
+  };
 
   const cleanup = () => {
+    persistUsedSeconds();
+    if (capTimer) {
+      clearTimeout(capTimer);
+      capTimer = null;
+    }
     if (pingTimer) {
       clearInterval(pingTimer);
       pingTimer = null;
@@ -111,6 +127,20 @@ async function startLiveSession(clientWs, { user, apiKey, voiceName, lockedLang 
   };
 
   try {
+    const quota = await getUserQuotaStatus(user.id);
+    if (quota.remaining.liveSeconds <= 5) {
+      safeSend(clientWs, {
+        type: 'error',
+        message: `Daily Live Voice quota reached (${Math.round(quota.limits.liveSeconds / 60)} min/day on ${quota.plan} plan). Resets at 00:00 UTC.`,
+      });
+      try {
+        clientWs.close();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     const stats = await gatherLiveContext(user.id, user.name);
     const systemPrompt = buildCompanionSystemPrompt(stats, lockedLang, { isLiveVoice: true });
 
@@ -151,10 +181,24 @@ async function startLiveSession(clientWs, { user, apiKey, voiceName, lockedLang 
 
       if (msg.setupComplete) {
         geminiReady = true;
+        sessionStartedAt = Date.now();
+        capTimer = setTimeout(() => {
+          safeSend(clientWs, {
+            type: 'error',
+            message: 'Daily Live Voice limit reached. Session ended cleanly.',
+          });
+          cleanup();
+          try {
+            clientWs.close();
+          } catch {
+            // ignore
+          }
+        }, Math.max(5000, quota.remaining.liveSeconds * 1000));
         safeSend(clientWs, {
           type: 'ready',
           voice: voiceName,
           model: GEMINI_LIVE_MODEL,
+          remainingSeconds: quota.remaining.liveSeconds,
         });
         return;
       }

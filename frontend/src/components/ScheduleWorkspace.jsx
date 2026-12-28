@@ -3,6 +3,7 @@ import {
   Bell,
   Calendar,
   CalendarDays,
+  CalendarPlus,
   CalendarRange,
   Check,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Download,
   Flag,
   Grid3X3,
   Loader2,
@@ -21,6 +23,7 @@ import {
   DEFAULT_CATEGORIES,
   WEEKDAYS,
   createDefaultReminder,
+  formatClockTime,
   formatLocalDateISO,
   formatLongDate,
   formatReminderLabel,
@@ -28,6 +31,7 @@ import {
   parseLocalDateISO,
   scheduleMatchesDate,
 } from '../utils/reminders.js';
+import { buildGoogleCalendarUrl, exportScheduleToIcs } from '../utils/calendarExport.js';
 import { ReminderControls } from './ReminderControls.jsx';
 
 const SCHEDULE_SCOPES = [
@@ -70,8 +74,9 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
-function formatHour12(h) {
+function formatHourLabel(h, timeFormat = '12h') {
   const hr = h % 24;
+  if (timeFormat === '24h') return `${pad2(hr)}:00`;
   if (hr === 0) return '12:00 AM';
   if (hr < 12) return `${hr}:00 AM`;
   if (hr === 12) return '12:00 PM';
@@ -88,16 +93,17 @@ function addHoursHHMM(hhmm = '09:00', add = 1) {
   return `${pad2(Math.floor(total / 60))}:${pad2(total % 60)}`;
 }
 
-function getMondayOfWeek(dateObj) {
+function getStartOfWeek(dateObj, weekStartsOn = 'monday') {
   const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
-  const offset = (d.getDay() + 6) % 7;
+  const offset = weekStartsOn === 'sunday' ? d.getDay() : (d.getDay() + 6) % 7;
   d.setDate(d.getDate() - offset);
   return d;
 }
 
-function buildMonthGridCells(year, monthIndex) {
+function buildMonthGridCells(year, monthIndex, weekStartsOn = 'monday') {
   const firstDay = new Date(year, monthIndex, 1);
-  const startOffset = (firstDay.getDay() + 6) % 7; // Mon-first
+  const startOffset =
+    weekStartsOn === 'sunday' ? firstDay.getDay() : (firstDay.getDay() + 6) % 7;
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const cells = [];
   for (let i = 0; i < startOffset; i += 1) cells.push(null);
@@ -134,10 +140,19 @@ export function ScheduleWorkspace({
   tasks,
   submitting,
   existingCategories = [],
+  preferences = {},
   onAddTask,
   onToggleComplete,
   onDelete,
 }) {
+  const weekStartsOn = preferences?.weekStartsOn === 'sunday' ? 'sunday' : 'monday';
+  const timeFormat = preferences?.timeFormat === '24h' ? '24h' : '12h';
+  const defaultFocus = Math.max(5, Math.min(240, Number(preferences?.defaultFocusMinutes) || 60));
+  const orderedWeekdays = useMemo(
+    () => (weekStartsOn === 'sunday' ? [WEEKDAYS[6], ...WEEKDAYS.slice(0, 6)] : WEEKDAYS),
+    [weekStartsOn]
+  );
+
   const todayISO = formatLocalDateISO();
   const todayDate = useMemo(() => parseLocalDateISO(todayISO), [todayISO]);
 
@@ -159,7 +174,7 @@ export function ScheduleWorkspace({
   const [categorySelect, setCategorySelect] = useState('Coding');
   const [customCategory, setCustomCategory] = useState('');
   const [priority, setPriority] = useState('medium');
-  const [targetMinutes, setTargetMinutes] = useState(60);
+  const [targetMinutes, setTargetMinutes] = useState(defaultFocus);
   const [color, setColor] = useState('#2563EB');
 
   // Schedule date / time / recurrence fields
@@ -328,22 +343,22 @@ export function ScheduleWorkspace({
 
   // --- Derived calendar grids ---
   const weekDaysInfo = useMemo(() => {
-    const mon = getMondayOfWeek(parseLocalDateISO(selectedDateISO));
+    const startDay = getStartOfWeek(parseLocalDateISO(selectedDateISO), weekStartsOn);
     return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+      const d = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate() + i);
       return {
         iso: formatLocalDateISO(d),
         weekday: d.getDay(),
-        shortName: WEEKDAYS[i].short,
+        shortName: orderedWeekdays[i].short,
         dayNum: d.getDate(),
         monthShort: d.toLocaleDateString('en-US', { month: 'short' }),
       };
     });
-  }, [selectedDateISO]);
+  }, [selectedDateISO, weekStartsOn, orderedWeekdays]);
 
   const monthCells = useMemo(
-    () => buildMonthGridCells(viewMonth.year, viewMonth.monthIndex),
-    [viewMonth]
+    () => buildMonthGridCells(viewMonth.year, viewMonth.monthIndex, weekStartsOn),
+    [viewMonth, weekStartsOn]
   );
 
   const selectedDayItems = useMemo(
@@ -792,14 +807,25 @@ export function ScheduleWorkspace({
             </h3>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {scheduledTasks.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => exportScheduleToIcs(scheduledTasks)}
+                title="Download .ics file for Google Calendar, Apple Calendar, or Outlook"
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+              >
+                <Download className="h-3 w-3" />
+                <span>Export .ics</span>
+              </button>
+            ) : null}
             {scope === 'daily' ? (
               <button
                 type="button"
                 onClick={() => setShowEarlyHours((v) => !v)}
                 className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-blue-300 cursor-pointer"
               >
-                {showEarlyHours ? 'Hide 12AM–5AM' : 'Show Full 24h'}
+                {showEarlyHours ? 'Hide Early Hours' : 'Show Full 24h'}
               </button>
             ) : null}
             <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 font-mono-code text-[11px] font-semibold text-blue-700">
@@ -825,10 +851,10 @@ export function ScheduleWorkspace({
                       setStartTime(hh);
                       setEndTime(addHoursHHMM(hh, 1));
                     }}
-                    title={`Schedule at ${formatHour12(hour)}`}
+                    title={`Schedule at ${formatHourLabel(hour, timeFormat)}`}
                     className="col-span-4 sm:col-span-2 px-2 sm:px-3 py-2 text-right font-mono-code text-[10px] sm:text-[11px] font-semibold text-slate-500 border-r border-slate-100 cursor-pointer hover:text-blue-600 whitespace-nowrap"
                   >
-                    {formatHour12(hour)}
+                    {formatHourLabel(hour, timeFormat)}
                   </button>
 
                   <div
@@ -864,12 +890,23 @@ export function ScheduleWorkspace({
                                 {item.title}
                               </p>
                               <p className="text-[10px] opacity-90 font-mono-code">
-                                {item.schedule?.startTime} – {item.schedule?.endTime} ·{' '}
+                                {formatClockTime(item.schedule?.startTime, timeFormat)} –{' '}
+                                {formatClockTime(item.schedule?.endTime, timeFormat)} ·{' '}
                                 {item.category}
                               </p>
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
+                              <a
+                                href={buildGoogleCalendarUrl(item, selectedDateISO)}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                onClick={(e) => e.stopPropagation()}
+                                title="Add to Google Calendar"
+                                className="rounded-lg bg-black/15 hover:bg-black/25 p-1"
+                              >
+                                <CalendarPlus className="h-3.5 w-3.5" />
+                              </a>
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -898,7 +935,7 @@ export function ScheduleWorkspace({
                       })
                     ) : (
                       <div className="w-full flex items-center px-2 text-[11px] text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                        + Click to schedule {formatHour12(hour)}
+                        + Click to schedule {formatHourLabel(hour, timeFormat)}
                       </div>
                     )}
                   </div>
@@ -945,7 +982,7 @@ export function ScheduleWorkspace({
                   return (
                     <tr key={hour} className="h-12">
                       <td className="sticky left-0 z-10 bg-white px-2 py-1 text-right font-mono-code text-[10px] font-semibold text-slate-500 border-r border-slate-200 whitespace-nowrap">
-                        {formatHour12(hour)}
+                        {formatHourLabel(hour, timeFormat)}
                       </td>
                       {weekDaysInfo.map((d) => {
                         const cellItems = getItemsForDate(d.iso).filter((t) =>
@@ -1009,7 +1046,7 @@ export function ScheduleWorkspace({
           <div className="p-3 sm:p-4 overflow-x-auto">
             <div className="min-w-[580px] space-y-3">
             <div className="grid grid-cols-7 gap-1.5 text-center">
-              {WEEKDAYS.map((d) => (
+              {orderedWeekdays.map((d) => (
                 <div key={d.id} className="text-[11px] font-bold text-slate-500 py-1">
                   {d.short}
                 </div>
@@ -1094,7 +1131,7 @@ export function ScheduleWorkspace({
         {scope === 'yearly' ? (
           <div className="p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4">
             {MONTHS_FULL.map((monthName, monthIdx) => {
-              const cells = buildMonthGridCells(viewYear, monthIdx);
+              const cells = buildMonthGridCells(viewYear, monthIdx, weekStartsOn);
               return (
                 <div
                   key={monthName}
@@ -1107,7 +1144,7 @@ export function ScheduleWorkspace({
                   </div>
 
                   <div className="grid grid-cols-7 gap-0.5 text-center">
-                    {WEEKDAYS.map((d) => (
+                    {orderedWeekdays.map((d) => (
                       <span key={d.id} className="text-[9px] font-semibold text-slate-400">
                         {d.letter}
                       </span>
@@ -1202,11 +1239,21 @@ export function ScheduleWorkspace({
                           {item.title}
                         </p>
                         <p className="text-[10px] opacity-90 font-mono-code">
-                          {item.schedule?.startTime} – {item.schedule?.endTime} · {item.category} ·{' '}
+                          {formatClockTime(item.schedule?.startTime, timeFormat)} –{' '}
+                          {formatClockTime(item.schedule?.endTime, timeFormat)} · {item.category} ·{' '}
                           {item.schedule?.scope}
                         </p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={buildGoogleCalendarUrl(item, selectedDateISO)}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          title="Add to Google Calendar"
+                          className="rounded-lg bg-black/15 hover:bg-black/25 p-1"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                        </a>
                         <button
                           type="button"
                           onClick={() => onToggleComplete(item)}

@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { Router } from 'express';
 import Submission from '../models/Submission.js';
 import { getDbStatus } from '../config/db.js';
+import { requireAuth } from '../middleware/authMiddleware.js';
 import { createRateLimiter } from '../middleware/securityMiddleware.js';
 
 const router = Router();
@@ -58,12 +59,58 @@ function serializeSubmission(doc, viewerUserId, isPublic) {
     severity: doc.severity || '',
     diagnostics: doc.diagnostics || '',
     status: doc.status || 'open',
+    adminReply: doc.adminReply || '',
+    repliedAt: doc.repliedAt || null,
+    repliedBy: doc.repliedBy || '',
     upvotesCount: upvotes.length,
     hasUpvoted: upvotes.includes(String(viewerUserId)),
     isMine,
     createdAt: doc.createdAt,
   };
 }
+
+// Public non-PII reviews showcase for Landing Page SEO & social proof
+router.get('/public-reviews', async (_req, res, next) => {
+  try {
+    let docs = [];
+    if (getDbStatus() === 'mongodb') {
+      docs = await Submission.find({ type: 'review' })
+        .select('authorName authorRole subject message rating createdAt')
+        .sort({ createdAt: -1 })
+        .limit(40)
+        .lean();
+    } else {
+      docs = memorySubmissions
+        .filter((s) => s.type === 'review')
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .slice(0, 40);
+    }
+
+    const rated = docs.filter((d) => Number(d.rating) >= 1 && Number(d.rating) <= 5);
+    const totalReviews = rated.length;
+    const sum = rated.reduce((acc, r) => acc + Number(r.rating), 0);
+    const averageRating = totalReviews > 0 ? Math.round((sum / totalReviews) * 10) / 10 : 0;
+
+    return res.json({
+      averageRating,
+      totalReviews,
+      reviews: docs.slice(0, 6).map((d) => ({
+        id: String(d._id),
+        authorName: d.authorName || 'Developer',
+        authorRole: d.authorRole || 'Developer',
+        subject: d.subject || '',
+        message: d.message,
+        rating: d.rating || 5,
+        createdAt: d.createdAt,
+      })),
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// All remaining community routes require authentication
+router.use(requireAuth);
 
 router.get('/', async (req, res, next) => {
   try {

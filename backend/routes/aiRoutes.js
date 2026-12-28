@@ -7,6 +7,7 @@ import { formatLocalDateISO, getAllTasksRaw } from '../controllers/taskControlle
 import { getAllHabitsRaw } from '../controllers/habitController.js';
 import { taskAppliesToDayBackend } from '../utils/reminderRules.js';
 import { AI_FUNCTION_DECLARATIONS, executeAiToolCall } from '../services/aiActions.js';
+import { consumeAiQuota, getUserQuotaStatus } from '../utils/aiQuota.js';
 
 const router = Router();
 
@@ -539,6 +540,15 @@ function getToneDeliveryCue(tone, language) {
   }
 }
 
+router.get('/usage', async (req, res, next) => {
+  try {
+    const quota = await getUserQuotaStatus(req.user.id);
+    return res.json(quota);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.post('/chat', async (req, res, next) => {
   try {
     const ownerId = req.user.id;
@@ -586,6 +596,14 @@ router.post('/chat', async (req, res, next) => {
       });
     }
 
+    const quotaResult = await consumeAiQuota(ownerId, 'chatCount', 1);
+    if (!quotaResult.allowed) {
+      return res.status(quotaResult.statusCode || 429).json({
+        message: quotaResult.message || 'Daily AI chat limit reached.',
+        quota: quotaResult.quota,
+      });
+    }
+
     const geminiResult = await callGeminiCompanion(
       ownerId,
       cleanMessage,
@@ -609,6 +627,7 @@ router.post('/chat', async (req, res, next) => {
         mutated: Boolean(geminiResult.mutated),
         navigateTo: geminiResult.navigateTo || null,
         stats: latestStats,
+        quota: quotaResult.quota,
       });
     }
 
@@ -622,6 +641,7 @@ router.post('/chat', async (req, res, next) => {
       languageChanged,
       engine: 'local',
       stats,
+      quota: quotaResult.quota,
     });
   } catch (err) {
     next(err);
@@ -873,6 +893,13 @@ router.post('/speak', async (req, res, next) => {
 
     let synthPromise = ttsInFlight.get(cacheKey);
     if (!synthPromise) {
+      const ttsQuota = await consumeAiQuota(req.user.id, 'ttsCount', 1);
+      if (!ttsQuota.allowed) {
+        return res.status(ttsQuota.statusCode || 429).json({
+          message: ttsQuota.message || 'Daily voice synthesis limit reached.',
+          quota: ttsQuota.quota,
+        });
+      }
       synthPromise = (async () => {
         let result;
         try {
@@ -962,6 +989,14 @@ router.post('/speak-stream', async (req, res, next) => {
     req.on('close', () => {
       if (!res.writableEnded) clientClosed = true;
     });
+
+    const ttsQuota = await consumeAiQuota(req.user.id, 'ttsCount', 1);
+    if (!ttsQuota.allowed) {
+      return res.status(ttsQuota.statusCode || 429).json({
+        message: ttsQuota.message || 'Daily voice synthesis limit reached.',
+        quota: ttsQuota.quota,
+      });
+    }
 
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('X-Audio-Sample-Rate', '24000');

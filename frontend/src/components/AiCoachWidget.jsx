@@ -14,7 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { sendAiChat } from '../services/api.js';
+import { fetchAiUsage, sendAiChat } from '../services/api.js';
 import {
   GEMINI_VOICES,
   GeminiLiveSession,
@@ -73,6 +73,20 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
   const [speakingId, setSpeakingId] = useState(null);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState('');
+  const [quota, setQuota] = useState(null);
+
+  const refreshQuota = useCallback(() => {
+    if (!user) return;
+    fetchAiUsage()
+      .then((res) => {
+        if (res?.limits) setQuota(res);
+      })
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    refreshQuota();
+  }, [refreshQuota]);
 
   // Selected real Gemini Studio Voice (Puck, Kore, Aoede, Charon, Fenrir, Zephyr)
   const [geminiVoice, setGeminiVoice] = useState(() => getSavedGeminiVoice());
@@ -199,7 +213,8 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
     setLiveUserCaption('');
     setLiveAiCaption('');
     setAudioLevel(0);
-  }, [commitLiveTurnToHistory]);
+    window.setTimeout(refreshQuota, 500);
+  }, [commitLiveTurnToHistory, refreshQuota]);
 
   useEffect(() => {
     return () => {
@@ -421,6 +436,7 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
         const resolvedLang = res.lockedLanguage || res.language || lockedLangRef.current || 'mix';
         lockedLangRef.current = resolvedLang;
         setLockedLanguage(resolvedLang);
+        if (res.quota) setQuota(res.quota);
 
         const botMsg = {
           id: `a-${Date.now()}`,
@@ -903,6 +919,20 @@ export function AiCoachWidget({ user, onWorkspaceMutated, onNavigate }) {
           ) : null}
 
           {/* Input Form + Voice Mic Button */}
+          {quota ? (
+            <div className="px-3.5 py-1.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-code text-slate-500">
+              <span>
+                Chats {quota.usage?.chatCount ?? 0}/{quota.limits?.chatCount ?? 30}
+              </span>
+              <span>
+                Live {Math.round((quota.usage?.liveSeconds ?? 0) / 60)}m/{Math.round((quota.limits?.liveSeconds ?? 600) / 60)}m
+              </span>
+              <span className="uppercase font-semibold text-blue-600">
+                {quota.lifetimePro ? 'Pro · Lifetime' : quota.plan}
+              </span>
+            </div>
+          ) : null}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();

@@ -638,9 +638,24 @@ export function SettingsWorkspace({
                   {getInitials(name || user.name)}
                 </div>
                 <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">
-                    Profile &amp; Workspace Role
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-lg font-bold text-slate-900">
+                      Profile &amp; Workspace Role
+                    </h2>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                        user.lifetimePro || user.plan === 'pro'
+                          ? 'border-blue-200 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {user.lifetimePro
+                        ? 'Pro · Lifetime'
+                        : user.plan === 'pro'
+                        ? 'Pro Plan'
+                        : 'Free Plan'}
+                    </span>
+                  </div>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Member since {memberSince} · Email: <strong className="text-slate-700">{user.email}</strong>
                   </p>

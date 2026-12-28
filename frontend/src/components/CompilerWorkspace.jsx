@@ -429,12 +429,17 @@ if (typeof window.__DEVTRACKER_NG_ROOT__ === 'function') {
 </html>`;
 }
 
-export function CompilerWorkspace({ initialLanguage = '' }) {
+export function CompilerWorkspace({
+  initialLanguage = '',
+  isAuthenticated = true,
+  rememberDrafts = true,
+  onRequestAuth,
+}) {
   const [langId, setLangId] = useState(() =>
     initialLanguage && LANGUAGE_MAP[initialLanguage] ? initialLanguage : 'web'
   );
   const [webTab, setWebTab] = useState('html');
-  const [drafts, setDrafts] = useState(() => loadSavedDrafts());
+  const [drafts, setDrafts] = useState(() => (rememberDrafts ? loadSavedDrafts() : {}));
   const [engineMap, setEngineMap] = useState({});
   const [fontSize, setFontSize] = useState(13);
   const [autoRunWeb, setAutoRunWeb] = useState(true);
@@ -505,6 +510,14 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
       })
       .catch(() => {});
 
+    if (!isAuthenticated) {
+      setSnippets([]);
+      setSnippetsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
     setSnippetsLoading(true);
     fetchSnippets()
       .then((res) => {
@@ -520,7 +533,7 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!snippetsOpen) return undefined;
@@ -601,11 +614,11 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
               },
             }
           : { ...prev, [langId]: nextValue };
-        saveDrafts(updated);
+        if (rememberDrafts) saveDrafts(updated);
         return updated;
       });
     },
-    [isWeb, webTab, langId]
+    [isWeb, webTab, langId, rememberDrafts]
   );
 
   const lineCount = useMemo(() => Math.max(1, currentCode.split('\n').length), [currentCode]);
@@ -759,7 +772,7 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
     setDrafts((prev) => {
       const next = { ...prev };
       delete next[langId];
-      saveDrafts(next);
+      if (rememberDrafts) saveDrafts(next);
       return next;
     });
     setRunResult(null);
@@ -865,7 +878,7 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
               },
             }
           : { ...prev, [targetLang]: snp.code || '' };
-      saveDrafts(next);
+      if (rememberDrafts) saveDrafts(next);
       return next;
     });
     setSnippetsOpen(false);
@@ -1118,26 +1131,39 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
 
-              {/* Save Snippet to MongoDB */}
-              <button
-                type="button"
-                onClick={() => {
-                  setSaveDialogOpen((v) => !v);
-                  if (!snippetTitle) {
-                    setSnippetTitle(`${langMeta.label} Sample`);
-                  }
-                }}
-                title="Save snippet to your cloud account"
-                className={`rounded-lg border p-1.5 cursor-pointer transition-colors ${
-                  saveDialogOpen
-                    ? 'border-blue-300 bg-blue-50 text-blue-600'
-                    : 'border-slate-200 bg-white text-slate-500 hover:border-blue-300 hover:text-blue-600'
-                }`}
-              >
-                <Save className="h-3.5 w-3.5" />
-              </button>
+              {/* Save Snippet to MongoDB (or Sign in prompt for guests) */}
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaveDialogOpen((v) => !v);
+                    if (!snippetTitle) {
+                      setSnippetTitle(`${langMeta.label} Sample`);
+                    }
+                  }}
+                  title="Save snippet to your cloud account"
+                  className={`rounded-lg border p-1.5 cursor-pointer transition-colors ${
+                    saveDialogOpen
+                      ? 'border-blue-300 bg-blue-50 text-blue-600'
+                      : 'border-slate-200 bg-white text-slate-500 hover:border-blue-300 hover:text-blue-600'
+                  }`}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onRequestAuth?.('signup')}
+                  title="Sign in to save snippets to the cloud"
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                >
+                  <Save className="h-3 w-3" />
+                  <span className="hidden sm:inline">Save</span>
+                </button>
+              )}
 
               {/* Cloud Saved Snippets Drawer Popover */}
+              {isAuthenticated ? (
               <div className="relative" ref={snippetsMenuRef}>
                 <button
                   type="button"
@@ -1220,6 +1246,7 @@ export function CompilerWorkspace({ initialLanguage = '' }) {
                   </div>
                 ) : null}
               </div>
+              ) : null}
 
               <button
                 type="button"

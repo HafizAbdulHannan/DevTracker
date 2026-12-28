@@ -172,7 +172,20 @@ export function getNormalizedReminder(task) {
   };
 }
 
-export function formatReminderLabel(taskOrReminder, scheduledDate = '') {
+export function formatClockTime(hhmm = '09:00', timeFormat = '12h') {
+  const [hStr, mStr] = String(hhmm || '09:00').split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return String(hhmm || '09:00');
+  const mm = String(Math.max(0, Math.min(59, m))).padStart(2, '0');
+  const hh = ((h % 24) + 24) % 24;
+  if (timeFormat === '24h') return `${String(hh).padStart(2, '0')}:${mm}`;
+  const suffix = hh >= 12 ? 'PM' : 'AM';
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${h12}:${mm} ${suffix}`;
+}
+
+export function formatReminderLabel(taskOrReminder, scheduledDate = '', timeFormat = '12h') {
   const rem =
     taskOrReminder && taskOrReminder.reminder !== undefined
       ? getNormalizedReminder(taskOrReminder)
@@ -180,7 +193,8 @@ export function formatReminderLabel(taskOrReminder, scheduledDate = '') {
 
   if (!rem || !rem.enabled) return 'No reminder';
 
-  const time = rem.time || '09:00';
+  const rawTime = rem.time || '09:00';
+  const time = formatClockTime(rawTime, timeFormat);
   const days = (rem.daysOfWeek || [1])
     .slice()
     .sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b))
@@ -211,7 +225,7 @@ export function formatReminderLabel(taskOrReminder, scheduledDate = '') {
         const count = (rem.daysOfWeek || []).length;
         if (count <= 2) {
           const summary = (rem.daysOfWeek || [])
-            .map((d) => `${DAY_SHORT[d]} ${rem.dayTimes?.[String(d)] || time}`)
+            .map((d) => `${DAY_SHORT[d]} ${formatClockTime(rem.dayTimes?.[String(d)] || rawTime, timeFormat)}`)
             .join(', ');
           return summary || `Per-Day · ${time}`;
         }

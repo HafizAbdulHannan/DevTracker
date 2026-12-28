@@ -77,10 +77,10 @@ function buildQuoteTtsParams(item) {
   };
 }
 
-export function QuotesPoetryWidget({ isAuthenticated = true }) {
+export function QuotesPoetryWidget({ isAuthenticated = true, cacheQuotes = true }) {
   const [current, setCurrent] = useState(() => {
     const today = formatLocalDateISO();
-    return readCachedDailyQuote(today) || pickLocalDailyFallback(today);
+    return (cacheQuotes ? readCachedDailyQuote(today) : null) || pickLocalDailyFallback(today);
   });
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -100,32 +100,35 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
     setSpeaking(false);
   }, []);
 
-  const loadForDay = useCallback(async (dateISO) => {
-    const cached = readCachedDailyQuote(dateISO);
-    if (cached) {
-      setCurrent(cached);
-      if (cached.id && !seenIdsRef.current.includes(cached.id)) {
-        seenIdsRef.current = [...seenIdsRef.current.slice(-24), cached.id];
+  const loadForDay = useCallback(
+    async (dateISO) => {
+      const cached = cacheQuotes ? readCachedDailyQuote(dateISO) : null;
+      if (cached) {
+        setCurrent(cached);
+        if (cached.id && !seenIdsRef.current.includes(cached.id)) {
+          seenIdsRef.current = [...seenIdsRef.current.slice(-24), cached.id];
+        }
+        return;
       }
-      return;
-    }
 
-    setLoading(true);
-    try {
-      const next = await fetchDailyQuote(dateISO);
-      if (next && (next.text || next.urdu)) {
-        setCurrent(next);
-        saveCachedDailyQuote(dateISO, next);
-        seenIdsRef.current = [...seenIdsRef.current.slice(-24), next.id];
+      setLoading(true);
+      try {
+        const next = await fetchDailyQuote(dateISO);
+        if (next && (next.text || next.urdu)) {
+          setCurrent(next);
+          if (cacheQuotes) saveCachedDailyQuote(dateISO, next);
+          seenIdsRef.current = [...seenIdsRef.current.slice(-24), next.id];
+        }
+      } catch {
+        const fallback = pickLocalDailyFallback(dateISO);
+        setCurrent(fallback);
+        if (cacheQuotes) saveCachedDailyQuote(dateISO, fallback);
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      const fallback = pickLocalDailyFallback(dateISO);
-      setCurrent(fallback);
-      saveCachedDailyQuote(dateISO, fallback);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [cacheQuotes]
+  );
 
   const handleManualRefresh = useCallback(async () => {
     stopAllReading();
@@ -135,18 +138,18 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
       const next = await fetchRandomQuote(seenIdsRef.current);
       if (next && (next.text || next.urdu)) {
         setCurrent(next);
-        saveCachedDailyQuote(today, next);
+        if (cacheQuotes) saveCachedDailyQuote(today, next);
         seenIdsRef.current = [...seenIdsRef.current.slice(-24), next.id];
       }
     } catch {
       const fallback = pickLocalRandomFallback(seenIdsRef.current);
       setCurrent(fallback);
-      saveCachedDailyQuote(today, fallback);
+      if (cacheQuotes) saveCachedDailyQuote(today, fallback);
       seenIdsRef.current = [...seenIdsRef.current.slice(-24), fallback.id];
     } finally {
       setRefreshing(false);
     }
-  }, [stopAllReading]);
+  }, [stopAllReading, cacheQuotes]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;

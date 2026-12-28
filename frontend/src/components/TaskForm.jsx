@@ -35,16 +35,30 @@ const TASK_TYPE_META = {
   },
 };
 
-export function TaskForm({ onAddTask, submitting, existingCategories = [], taskTypeSeed = null }) {
+export function TaskForm({
+  onAddTask,
+  submitting,
+  existingCategories = [],
+  taskTypeSeed = null,
+  defaultFocusMinutes = 30,
+  timeFormat = '12h',
+}) {
   const [taskType, setTaskType] = useState('timed'); // 'timed' | 'daily' | 'reminder' | 'task'
   const [title, setTitle] = useState('');
   const [categorySelect, setCategorySelect] = useState('Coding');
   const [customCategory, setCustomCategory] = useState('');
   const [priority, setPriority] = useState('medium');
-  const [targetMinutes, setTargetMinutes] = useState(30);
+  const [targetMinutes, setTargetMinutes] = useState(Number(defaultFocusMinutes) || 30);
   const [scheduledDate, setScheduledDate] = useState(() => formatLocalDateISO());
   const [reminder, setReminder] = useState(() => createDefaultReminder('off'));
   const [showSchedule, setShowSchedule] = useState(false);
+
+  useEffect(() => {
+    const mins = Number(defaultFocusMinutes);
+    if (Number.isFinite(mins) && mins >= 5 && mins <= 240) {
+      setTargetMinutes(mins);
+    }
+  }, [defaultFocusMinutes]);
 
   const isTimed = taskType === 'timed';
   const isDaily = taskType === 'daily';
@@ -118,6 +132,7 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [], taskT
       setReminder(createDefaultReminder('off'));
       setShowSchedule(false);
     }
+    setTargetMinutes(Number(defaultFocusMinutes) || 30);
   };
 
   return (
@@ -166,7 +181,7 @@ export function TaskForm({ onAddTask, submitting, existingCategories = [], taskT
             >
               <Bell className="h-3.5 w-3.5 shrink-0" />
               <span className="max-w-[160px] truncate">
-                {reminder.enabled ? formatReminderLabel(reminder, scheduledDate) : 'Reminder'}
+                {reminder.enabled ? formatReminderLabel(reminder, scheduledDate, timeFormat) : 'Reminder'}
               </span>
               {showSchedule ? (
                 <ChevronUp className="h-3.5 w-3.5 shrink-0" />

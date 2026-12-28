@@ -11,6 +11,7 @@ import {
   Moon,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Square,
   Sun,
@@ -38,6 +39,7 @@ export function Navbar({
   user,
   onOpenAuth,
   onOpenAccount,
+  onOpenAdmin,
   onLogout,
   onOpenCommandPalette,
   canInstallPwa = false,
@@ -284,6 +286,21 @@ export function Navbar({
                         <Settings className="h-3.5 w-3.5 text-slate-400" />
                         <span>Privacy &amp; Settings</span>
                       </button>
+
+                      {user.isAdmin && onOpenAdmin ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            onOpenAdmin();
+                          }}
+                          className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+                          <span>Admin Panel</span>
+                        </button>
+                      ) : null}
 
                       <button
                         type="button"
