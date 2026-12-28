@@ -17,6 +17,9 @@ import aiRoutes from './routes/aiRoutes.js';
 import quotesRoutes, { startDailyQuoteScheduler } from './routes/quotesRoutes.js';
 import reminderRoutes from './routes/reminderRoutes.js';
 import compilerRoutes from './routes/compilerRoutes.js';
+import devNewsRoutes from './routes/devNewsRoutes.js';
+import devHubRoutes from './routes/devHubRoutes.js';
+import communityRoutes from './routes/communityRoutes.js';
 import { startReminderScheduler } from './services/reminderScheduler.js';
 import { attachGeminiLiveBridge } from './services/geminiLiveBridge.js';
 
@@ -68,6 +71,9 @@ app.use('/api/ai', requireAuth, aiRoutes);
 app.use('/api/quotes', requireAuth, quotesRoutes);
 app.use('/api/reminders', requireAuth, reminderRoutes);
 app.use('/api/compiler', requireAuth, compilerRoutes);
+app.use('/api/dev-news', requireAuth, devNewsRoutes);
+app.use('/api/dev-hub', requireAuth, devHubRoutes);
+app.use('/api/community', requireAuth, communityRoutes);
 
 // Single-origin production frontend serving (when built frontend/dist exists)
 const frontendDistDir = path.resolve(__dirname, '..', 'frontend', 'dist');

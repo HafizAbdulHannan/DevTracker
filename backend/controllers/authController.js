@@ -8,9 +8,14 @@ import {
   verifyPassword,
 } from '../utils/authCrypto.js';
 import { getLocalUsers, setLocalUsers } from '../utils/localStore.js';
-import { deleteAllTasksForUser } from './taskController.js';
-import { deleteAllHabitsForUser } from './habitController.js';
+import { deleteAllTasksForUser, getAllTasksRaw } from './taskController.js';
+import { deleteAllHabitsForUser, getAllHabitsRaw } from './habitController.js';
 import { deleteAllSnippetsForUser } from '../routes/compilerRoutes.js';
+import {
+  deleteAllSubmissionsForUser,
+  getSubmissionsForUserRaw,
+} from '../routes/communityRoutes.js';
+import Snippet from '../models/Snippet.js';
 import { isEmailConfigured, sendPasswordResetEmail } from '../services/notificationService.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -45,6 +50,34 @@ export function normalizeTimezone(tz, fallback = 'Asia/Karachi') {
   }
 }
 
+function normalizePreferences(raw = {}, existing = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const prev = existing && typeof existing === 'object' ? existing : {};
+  const focusNum = Number(src.defaultFocusMinutes ?? prev.defaultFocusMinutes ?? 30);
+  const clampedFocus = Number.isFinite(focusNum)
+    ? Math.max(5, Math.min(240, Math.round(focusNum)))
+    : 30;
+  const weekRaw = src.weekStartsOn ?? prev.weekStartsOn ?? 'monday';
+  const timeRaw = src.timeFormat ?? prev.timeFormat ?? '12h';
+  return {
+    aiContextAccess:
+      src.aiContextAccess !== undefined
+        ? Boolean(src.aiContextAccess)
+        : prev.aiContextAccess !== false,
+    rememberCompilerDrafts:
+      src.rememberCompilerDrafts !== undefined
+        ? Boolean(src.rememberCompilerDrafts)
+        : prev.rememberCompilerDrafts !== false,
+    cacheDailyQuotes:
+      src.cacheDailyQuotes !== undefined
+        ? Boolean(src.cacheDailyQuotes)
+        : prev.cacheDailyQuotes !== false,
+    defaultFocusMinutes: clampedFocus,
+    weekStartsOn: weekRaw === 'sunday' ? 'sunday' : 'monday',
+    timeFormat: timeRaw === '24h' ? '24h' : '12h',
+  };
+}
+
 function sanitizeUser(user) {
   if (!user) return null;
   return {
@@ -56,10 +89,12 @@ function sanitizeUser(user) {
     status: user.status || 'active',
     emailRemindersEnabled: user.emailRemindersEnabled !== false,
     timezone: user.timezone || 'Asia/Karachi',
+    preferences: normalizePreferences(user.preferences),
     pushSubscriptionsCount: Array.isArray(user.pushSubscriptions)
       ? user.pushSubscriptions.length
       : 0,
     createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
   };
 }
 
@@ -250,7 +285,7 @@ export async function getMe(req, res, next) {
 export async function updateProfile(req, res, next) {
   try {
     const userId = req.user.id;
-    const { name, role, bio, currentPassword, newPassword } = req.body || {};
+    const { name, role, bio, timezone, preferences, currentPassword, newPassword } = req.body || {};
 
     if (getDbStatus() === 'mongodb') {
       const user = await User.findById(userId).select('+passwordHash');
@@ -265,6 +300,10 @@ export async function updateProfile(req, res, next) {
       }
       if (role !== undefined) user.role = String(role).trim().slice(0, 60) || 'Developer';
       if (bio !== undefined) user.bio = String(bio).trim().slice(0, 240);
+      if (timezone !== undefined) user.timezone = normalizeTimezone(timezone, user.timezone || 'Asia/Karachi');
+      if (preferences && typeof preferences === 'object') {
+        user.preferences = normalizePreferences(preferences, user.preferences?.toObject?.() || user.preferences || {});
+      }
 
       if (newPassword) {
         if (!currentPassword || !verifyPassword(currentPassword, user.passwordHash)) {
@@ -311,6 +350,11 @@ export async function updateProfile(req, res, next) {
       name: name !== undefined ? String(name).trim().slice(0, 80) : current.name,
       role: role !== undefined ? String(role).trim().slice(0, 60) || 'Developer' : current.role,
       bio: bio !== undefined ? String(bio).trim().slice(0, 240) : current.bio,
+      timezone: timezone !== undefined ? normalizeTimezone(timezone, current.timezone || 'Asia/Karachi') : current.timezone,
+      preferences:
+        preferences && typeof preferences === 'object'
+          ? normalizePreferences(preferences, current.preferences || {})
+          : normalizePreferences(current.preferences || {}),
       passwordHash: nextPasswordHash,
       tokenVersion: nextTokenVersion,
       updatedAt: new Date().toISOString(),
@@ -425,8 +469,46 @@ export async function deleteAccount(req, res, next) {
       deleteAllTasksForUser(userId),
       deleteAllHabitsForUser(userId),
       deleteAllSnippetsForUser(userId),
+      deleteAllSubmissionsForUser(userId),
     ]);
     return res.json({ message: 'Account and all associated data permanently deleted.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function exportUserData(req, res, next) {
+  try {
+    const userId = String(req.user.id);
+    let user = null;
+    if (getDbStatus() === 'mongodb') {
+      user = await User.findById(userId).lean();
+    } else {
+      user = getLocalUsers().find((u) => String(u._id) === userId) || null;
+    }
+    if (!user) return res.status(404).json({ message: 'User not found.' });
+
+    const [tasks, habits, submissions, snippets] = await Promise.all([
+      getAllTasksRaw(userId),
+      getAllHabitsRaw(userId),
+      getSubmissionsForUserRaw(userId),
+      getDbStatus() === 'mongodb' ? Snippet.find({ userId }).lean() : Promise.resolve([]),
+    ]);
+
+    return res.json({
+      exportedAt: new Date().toISOString(),
+      account: sanitizeUser(user),
+      stats: {
+        totalTasks: tasks.length,
+        totalHabits: habits.length,
+        totalSnippets: snippets.length,
+        totalSubmissions: submissions.length,
+      },
+      tasks,
+      habits,
+      snippets,
+      submissions,
+    });
   } catch (err) {
     next(err);
   }

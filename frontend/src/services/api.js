@@ -203,11 +203,7 @@ export function fetchAnalytics(scope = 'tasks') {
   return request(`/analytics${query}`);
 }
 
-// AI Companion Chat, Status & Gemini Studio TTS API
-export function fetchAiStatus() {
-  return request('/ai/status');
-}
-
+// AI Companion Chat & Gemini Studio TTS API
 export function sendAiChat(payload) {
   return request('/ai/chat', {
     method: 'POST',
@@ -357,6 +353,59 @@ export function updateSnippet(id, payload) {
 
 export function deleteSnippet(id) {
   return request(`/compiler/snippets/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// Privacy Data Export API
+export function exportAccountData() {
+  return request('/auth/export-data');
+}
+
+// Live Developer News API (Multi-source Tech, Programming, GPUs, Laptops, Phones & Tablets)
+export function fetchDeveloperNews({ topic = 'All', source = 'All', q = '', refresh = false } = {}) {
+  const params = new URLSearchParams();
+  if (topic && topic !== 'All') params.set('topic', topic);
+  if (source && source !== 'All') params.set('source', source);
+  if (q && q.trim()) params.set('q', q.trim());
+  if (refresh) params.set('refresh', '1');
+  const qs = params.toString();
+  return request(`/dev-news${qs ? `?${qs}` : ''}`);
+}
+
+// Live Developer Hub Discovery (Trending AI/Dev Tools + Video Tips & Articles)
+export function fetchLiveDevTools({ refresh = false } = {}) {
+  return request(`/dev-hub/tools${refresh ? '?refresh=1' : ''}`);
+}
+
+export function fetchLiveVideoTips({ scope = 'All', refresh = false } = {}) {
+  const params = new URLSearchParams();
+  if (scope && scope !== 'All') params.set('scope', scope);
+  if (refresh) params.set('refresh', '1');
+  const qs = params.toString();
+  return request(`/dev-hub/videos${qs ? `?${qs}` : ''}`);
+}
+
+// Community & Support Submissions API (Contact, Feedback, Reviews, Questions, Suggestions)
+export function fetchCommunitySubmissions(type) {
+  return request(`/community?type=${encodeURIComponent(type)}`);
+}
+
+export function createCommunitySubmission(payload) {
+  return request('/community', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleSuggestionUpvote(id) {
+  return request(`/community/${encodeURIComponent(id)}/upvote`, {
+    method: 'POST',
+  });
+}
+
+export function deleteCommunitySubmission(id) {
+  return request(`/community/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
 }

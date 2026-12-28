@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarRange,
   CheckCircle2,
+  Download,
   ListChecks,
   PlusSquare,
   RefreshCw,
@@ -37,24 +38,25 @@ import { DailyRoutineSection } from './components/DailyRoutineSection.jsx';
 import { DeleteTaskModal } from './components/DeleteTaskModal.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
 import { Footer } from './components/Footer.jsx';
+import { resolveUserRole } from './data/roleConfig.js';
 
-// Lazy-loaded heavy secondary workspaces & modals for ~45% faster initial Dashboard load
+// Lazy-loaded heavy secondary workspaces & modals for faster initial Dashboard load
 const AnalyticsView = lazy(() =>
   import('./components/AnalyticsView.jsx').then((m) => ({ default: m.AnalyticsView }))
 );
 const ScheduleWorkspace = lazy(() =>
   import('./components/ScheduleWorkspace.jsx').then((m) => ({ default: m.ScheduleWorkspace }))
 );
-const CompilerWorkspace = lazy(() =>
-  import('./components/CompilerWorkspace.jsx').then((m) => ({ default: m.CompilerWorkspace }))
+const DeveloperHub = lazy(() =>
+  import('./components/DeveloperHub.jsx').then((m) => ({ default: m.DeveloperHub }))
+);
+const SettingsWorkspace = lazy(() =>
+  import('./components/SettingsWorkspace.jsx').then((m) => ({ default: m.SettingsWorkspace }))
 );
 const DailyTaskHistoryModal = lazy(() =>
   import('./components/DailyTaskHistoryModal.jsx').then((m) => ({
     default: m.DailyTaskHistoryModal,
   }))
-);
-const AccountModal = lazy(() =>
-  import('./components/AccountModal.jsx').then((m) => ({ default: m.AccountModal }))
 );
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette.jsx').then((m) => ({ default: m.CommandPalette }))
@@ -98,17 +100,17 @@ const SECTION_META = {
     title: 'Analytics',
     subtitle: 'Scores, 14-day trends, and date-by-date records across four views.',
   },
-  adopt: {
-    title: 'Adopt Habits',
-    subtitle: 'Check in daily and track streaks toward your target goal.',
+  habits: {
+    title: 'Habits',
+    subtitle: 'Adopt positive daily routines or quit unwanted habits with streak tracking.',
   },
-  lose: {
-    title: 'Lose Habits',
-    subtitle: 'Log clean days, map triggers to replacements, and keep streaks honest.',
+  developer: {
+    title: 'Developer',
+    subtitle: 'Code compiler, offline developer utilities, tips & tricks, and live tech news.',
   },
-  compiler: {
-    title: 'Code Compiler',
-    subtitle: 'Run code across 38 languages with instant previews for React, Angular, Vue, and Web.',
+  settings: {
+    title: 'Privacy & Settings',
+    subtitle: 'Manage your profile, role, voice preferences, notifications, privacy, data, and security.',
   },
 };
 
@@ -137,7 +139,10 @@ function getInitialTheme() {
 }
 
 export default function App() {
-  const [section, setSection] = useState('dashboard'); // 'dashboard' | 'tasks' | 'analytics' | 'adopt' | 'lose'
+  const [section, setSection] = useState('dashboard'); // 'dashboard' | 'tasks' | 'analytics' | 'habits' | 'developer' | 'settings' | 'info'
+  const [habitsMode, setHabitsMode] = useState('adopt'); // 'adopt' | 'lose'
+  const [developerTab, setDeveloperTab] = useState('compiler'); // 'compiler' | 'tools' | 'tips' | 'news'
+  const [settingsSection, setSettingsSection] = useState('profile');
   const [theme, setTheme] = useState(getInitialTheme);
 
   // Auth & Profile State
@@ -146,7 +151,6 @@ export default function App() {
   const [authNotice, setAuthNotice] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [historyTaskId, setHistoryTaskId] = useState(null);
   const [pendingDeleteTaskId, setPendingDeleteTaskId] = useState(null);
   const [deletingTask, setDeletingTask] = useState(false);
@@ -155,7 +159,17 @@ export default function App() {
   const [compilerLangJump, setCompilerLangJump] = useState('');
   const [analyticsScopeJump, setAnalyticsScopeJump] = useState('');
   const [commandOpen, setCommandOpen] = useState(false);
-  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+  const [installPromptEvent, setInstallPromptEvent] = useState(
+    () => (typeof window !== 'undefined' ? window.__devtrackerInstallPrompt || null : null)
+  );
+  const [isStandalonePwa, setIsStandalonePwa] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        window.navigator?.standalone === true
+    );
+  });
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
 
   const [tasks, setTasks] = useState([]);
@@ -218,9 +232,15 @@ export default function App() {
     }
     const onBeforeInstall = (e) => {
       e.preventDefault();
+      window.__devtrackerInstallPrompt = e;
       setInstallPromptEvent(e);
     };
-    const onInstalled = () => setInstallPromptEvent(null);
+    const onInstalled = () => {
+      window.__devtrackerInstallPrompt = null;
+      setInstallPromptEvent(null);
+      setIsStandalonePwa(true);
+      setInstallGuideOpen(false);
+    };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
     return () => {
@@ -229,42 +249,100 @@ export default function App() {
     };
   }, []);
 
+  // Close Install guide modal on Escape
+  useEffect(() => {
+    if (!installGuideOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setInstallGuideOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [installGuideOpen]);
+
   const handleInstallPwa = async () => {
-    if (!installPromptEvent) return;
-    try {
-      await installPromptEvent.prompt();
-      await installPromptEvent.userChoice;
-    } catch {
-      // ignore cancelled prompt
-    } finally {
-      setInstallPromptEvent(null);
+    const promptEvt = installPromptEvent || window.__devtrackerInstallPrompt;
+    if (promptEvt) {
+      try {
+        await promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          window.__devtrackerInstallPrompt = null;
+          setInstallPromptEvent(null);
+        }
+      } catch {
+        setInstallGuideOpen(true);
+      }
+      return;
     }
+    setInstallGuideOpen(true);
   };
 
-  const handleSmartNavigate = useCallback(({ section: target, analyticsScope, compilerLanguage } = {}) => {
-    if (!target) return;
-    if (target === 'schedule') {
-      setSection('tasks');
-      setTasksMode('schedule');
-      return;
-    }
-    if (target === 'tasks') {
-      setSection('tasks');
-      setTasksMode('tasks');
-      return;
-    }
-    if (target === 'analytics') {
-      if (analyticsScope) setAnalyticsScopeJump(analyticsScope);
-      setSection('analytics');
-      return;
-    }
-    if (target === 'compiler') {
-      if (compilerLanguage) setCompilerLangJump(compilerLanguage);
-      setSection('compiler');
-      return;
-    }
-    setSection(target);
+  const handleOpenSettings = useCallback((targetSection = 'profile') => {
+    const cleanTarget = typeof targetSection === 'string' && targetSection ? targetSection : 'profile';
+    setSettingsSection(cleanTarget);
+    setSection('settings');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleOpenInfo = useCallback(
+    (pageId = 'about') => {
+      const normalized = pageId === 'privacy' ? 'privacy-policy' : pageId;
+      handleOpenSettings(normalized);
+    },
+    [handleOpenSettings]
+  );
+
+  const handleSmartNavigate = useCallback(
+    ({ section: target, analyticsScope, compilerLanguage, developerTab: nextDevTab, infoPage: nextInfoPage } = {}) => {
+      if (!target) return;
+      if (target === 'schedule') {
+        setSection('tasks');
+        setTasksMode('schedule');
+        return;
+      }
+      if (target === 'tasks') {
+        setSection('tasks');
+        setTasksMode('tasks');
+        return;
+      }
+      if (target === 'analytics') {
+        if (analyticsScope) setAnalyticsScopeJump(analyticsScope);
+        setSection('analytics');
+        return;
+      }
+      if (target === 'adopt' || target === 'lose') {
+        setHabitsMode(target);
+        setSection('habits');
+        return;
+      }
+      if (target === 'habits') {
+        setSection('habits');
+        return;
+      }
+      if (target === 'compiler') {
+        if (compilerLanguage) setCompilerLangJump(compilerLanguage);
+        setDeveloperTab('compiler');
+        setSection('developer');
+        return;
+      }
+      if (target === 'developer') {
+        if (nextDevTab) setDeveloperTab(nextDevTab);
+        if (compilerLanguage) setCompilerLangJump(compilerLanguage);
+        setSection('developer');
+        return;
+      }
+      if (target === 'settings') {
+        handleOpenSettings();
+        return;
+      }
+      if (target === 'info') {
+        handleOpenInfo(nextInfoPage || 'about');
+        return;
+      }
+      setSection(target);
+    },
+    [handleOpenSettings, handleOpenInfo]
+  );
 
   const resetWorkspaceState = useCallback(() => {
     setTasks([]);
@@ -273,7 +351,6 @@ export default function App() {
     setActiveTimer(null);
     setDueAlert(null);
     setHistoryTaskId(null);
-    setAccountModalOpen(false);
     setError('');
     setStatusNotice('');
     setSection('dashboard');
@@ -862,7 +939,11 @@ export default function App() {
     ? tasks.find((t) => t._id === activeTimer.taskId)?.title
     : '';
 
-  const pageMeta = SECTION_META[section] || SECTION_META.dashboard;
+  const activeRole = resolveUserRole(user?.role);
+  const pageMeta =
+    section === 'developer'
+      ? { title: activeRole.label, subtitle: activeRole.tagline }
+      : SECTION_META[section] || SECTION_META.dashboard;
 
   const isLocked = !user;
 
@@ -884,8 +965,7 @@ export default function App() {
           counts={{
             today: todayActiveCount,
             tasks: tasks.length,
-            adopt: adoptCount,
-            lose: loseCount,
+            habits: adoptCount + loseCount,
           }}
           theme={theme}
           onToggleTheme={handleToggleTheme}
@@ -894,10 +974,10 @@ export default function App() {
           onStopTimer={handleStopTimer}
           user={user}
           onOpenAuth={handleOpenAuth}
-          onOpenAccount={() => setAccountModalOpen(true)}
+          onOpenAccount={handleOpenSettings}
           onLogout={handleLogout}
           onOpenCommandPalette={() => setCommandOpen(true)}
-          canInstallPwa={Boolean(installPromptEvent)}
+          canInstallPwa={!isStandalonePwa}
           onInstallPwa={handleInstallPwa}
         />
 
@@ -920,7 +1000,7 @@ export default function App() {
               <BarChart3 className="h-3.5 w-3.5 text-blue-600" />
               <span>Open Analytics</span>
             </button>
-          ) : section === 'analytics' ? (
+          ) : section === 'analytics' || section === 'settings' ? (
             <button
               type="button"
               onClick={() => setSection('dashboard')}
@@ -1014,10 +1094,10 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* Summary KPI Cards: Today's Timer + Daily on Dashboard; Shown on Adopt/Lose; Hidden on Tasks, Analytics (4-tab scorecards), & Compiler */}
+        {/* Summary KPI Cards: Dashboard & Habits only */}
         {section === 'dashboard' ? (
           <StatsBar summary={todaySummary} isDashboard loading={loading} />
-        ) : section !== 'tasks' && section !== 'analytics' && section !== 'compiler' ? (
+        ) : section === 'habits' ? (
           <StatsBar
             loading={loading}
             summary={{
@@ -1249,10 +1329,11 @@ export default function App() {
           </Suspense>
         ) : null}
 
-        {/* VIEW 3 & 4: ADOPT HABIT / LOSE HABIT */}
-        {section === 'adopt' || section === 'lose' ? (
+        {/* VIEW 3: UNIFIED HABITS (ADOPT | LOSE) */}
+        {section === 'habits' ? (
           <HabitSection
-            mode={section}
+            mode={habitsMode}
+            onChangeMode={setHabitsMode}
             habits={habits}
             loading={loading}
             submitting={submitting}
@@ -1263,15 +1344,30 @@ export default function App() {
           />
         ) : null}
 
-        {/* VIEW 5: MULTI-LANGUAGE CODE COMPILER & LIVE SANDBOX (Lazy-loaded) */}
-        {section === 'compiler' ? (
+        {/* VIEW 4: ROLE HUB — DEVELOPER (Compiler | Tools | Tips & Tricks | Live News) */}
+        {section === 'developer' ? (
           <Suspense fallback={<SectionSkeleton />}>
-            <CompilerWorkspace initialLanguage={compilerLangJump} />
+            <DeveloperHub initialTab={developerTab} initialLanguage={compilerLangJump} />
+          </Suspense>
+        ) : null}
+
+        {/* VIEW 5: FULL-SCREEN PRIVACY, SETTINGS, SUPPORT, REPORT & LEGAL (Under Header) */}
+        {section === 'settings' && user ? (
+          <Suspense fallback={<SectionSkeleton />}>
+            <SettingsWorkspace
+              user={user}
+              theme={theme}
+              initialSection={settingsSection}
+              onToggleTheme={handleToggleTheme}
+              onProfileUpdated={handleProfileUpdated}
+              onSwitchAccount={() => handleOpenAuth('login')}
+              onAccountClosed={handleAccountClosed}
+            />
           </Suspense>
         ) : null}
       </main>
 
-      <Footer />
+      <Footer onOpenInfo={handleOpenInfo} onOpenSettings={() => handleOpenSettings('profile')} />
       </div>
 
       {/* Full-Page Auth Gate when logged out ("Please Login to Continue") */}
@@ -1316,20 +1412,6 @@ export default function App() {
         onConfirm={handleConfirmDeleteTask}
       />
 
-      {/* Profile, Password, Deactivate & Delete Account Modal (Lazy-loaded) */}
-      {accountModalOpen ? (
-        <Suspense fallback={null}>
-          <AccountModal
-            isOpen={accountModalOpen}
-            user={user}
-            onClose={() => setAccountModalOpen(false)}
-            onProfileUpdated={handleProfileUpdated}
-            onSwitchAccount={() => handleOpenAuth('login')}
-            onAccountClosed={handleAccountClosed}
-          />
-        </Suspense>
-      ) : null}
-
       {/* Developer Command Palette (Ctrl+K, Lazy-loaded) */}
       {commandOpen && user ? (
         <Suspense fallback={null}>
@@ -1341,10 +1423,74 @@ export default function App() {
             habits={habits}
             onNavigate={handleSmartNavigate}
             onToggleTheme={handleToggleTheme}
-            onOpenAccount={() => setAccountModalOpen(true)}
+            onOpenAccount={handleOpenSettings}
             onRefresh={loadAll}
           />
         </Suspense>
+      ) : null}
+
+      {/* PWA Install Guide Modal (shown when browser did not emit native prompt yet) */}
+      {installGuideOpen ? (
+        <div
+          className="dt-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 dark:bg-slate-950/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInstallGuideOpen(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Install DevTracker app"
+        >
+          <div className="dt-modal-in w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shrink-0">
+                  <Download className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-base font-bold text-slate-900">
+                    Install DevTracker
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Add DevTracker to your desktop or home screen.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                aria-label="Close install guide"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs text-slate-600">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                <p className="font-semibold text-slate-900">Chrome / Edge (Desktop)</p>
+                <p>Click the install icon in the right side of the address bar, or open menu → Save and share → Install DevTracker.</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                <p className="font-semibold text-slate-900">Android (Chrome)</p>
+                <p>Tap the three-dot menu → Install app or Add to Home screen.</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                <p className="font-semibold text-slate-900">iPhone / iPad (Safari)</p>
+                <p>Tap the Share button → Add to Home Screen → Add.</p>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

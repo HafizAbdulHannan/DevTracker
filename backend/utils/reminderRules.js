@@ -1,6 +1,6 @@
 export const VALID_TASK_TYPES = ['timed', 'daily', 'reminder', 'task'];
 
-export const VALID_REMINDER_TYPES = [
+const VALID_REMINDER_TYPES = [
   'once',
   'daily',
   'interval',
@@ -10,7 +10,7 @@ export const VALID_REMINDER_TYPES = [
   'custom',
 ];
 
-export const VALID_CUSTOM_MODES = [
+const VALID_CUSTOM_MODES = [
   'weekdays',
   'daily_fixed',
   'daily_per_day',

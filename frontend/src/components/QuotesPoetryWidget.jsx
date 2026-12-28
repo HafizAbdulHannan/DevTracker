@@ -78,7 +78,6 @@ function buildQuoteTtsParams(item) {
 }
 
 export function QuotesPoetryWidget({ isAuthenticated = true }) {
-  const [activeDate, setActiveDate] = useState(() => formatLocalDateISO());
   const [current, setCurrent] = useState(() => {
     const today = formatLocalDateISO();
     return readCachedDailyQuote(today) || pickLocalDailyFallback(today);
@@ -91,7 +90,7 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
 
   const seenIdsRef = useRef(current?.id ? [current.id] : []);
   const readTokenRef = useRef(0);
-  const activeDateRef = useRef(activeDate);
+  const activeDateRef = useRef(formatLocalDateISO());
 
   const stopAllReading = useCallback(() => {
     readTokenRef.current += 1;
@@ -100,10 +99,6 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
     setLoadingAudio(false);
     setSpeaking(false);
   }, []);
-
-  useEffect(() => {
-    activeDateRef.current = activeDate;
-  }, [activeDate]);
 
   const loadForDay = useCallback(async (dateISO) => {
     const cached = readCachedDailyQuote(dateISO);
@@ -156,7 +151,7 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
   useEffect(() => {
     if (!isAuthenticated) return undefined;
     const today = formatLocalDateISO();
-    setActiveDate(today);
+    activeDateRef.current = today;
     void loadForDay(today);
     return () => {
       stopAllReading();
@@ -169,7 +164,6 @@ export function QuotesPoetryWidget({ isAuthenticated = true }) {
       const nowISO = formatLocalDateISO();
       if (nowISO !== activeDateRef.current) {
         activeDateRef.current = nowISO;
-        setActiveDate(nowISO);
         void loadForDay(nowISO);
       }
     };

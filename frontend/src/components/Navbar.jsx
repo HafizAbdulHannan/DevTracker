@@ -11,13 +11,13 @@ import {
   Moon,
   Search,
   Settings,
-  ShieldBan,
   Sparkles,
   Square,
   Sun,
   User,
   UserPlus,
 } from 'lucide-react';
+import { resolveUserRole } from '../data/roleConfig.js';
 
 function getInitials(name = '') {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -70,13 +70,14 @@ export function Navbar({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const activeRole = resolveUserRole(user?.role);
+
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', count: counts?.today ?? 0, icon: LayoutDashboard },
     { id: 'tasks', label: 'Tasks', count: counts?.tasks ?? 0, icon: ListChecks },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-    { id: 'adopt', label: 'Adopt', count: counts?.adopt ?? 0, icon: Sparkles },
-    { id: 'lose', label: 'Lose', count: counts?.lose ?? 0, icon: ShieldBan },
-    { id: 'compiler', label: 'Compiler', icon: Code2 },
+    { id: 'habits', label: 'Habits', count: counts?.habits ?? 0, icon: Sparkles },
+    { id: 'developer', label: activeRole.label, icon: Code2 },
   ];
 
   const isDark = theme === 'dark';
@@ -181,10 +182,10 @@ export function Navbar({
               onClick={onInstallPwa}
               title="Install DevTracker as an app"
               aria-label="Install DevTracker app"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 xl:px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer transition-colors"
             >
               <Download className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Install</span>
+              <span>Install</span>
             </button>
           ) : null}
 
@@ -231,7 +232,9 @@ export function Navbar({
               aria-expanded={profileMenuOpen}
               aria-label={user ? `Account menu for ${user.name}` : 'Sign in or sign up'}
               className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full border p-1 pr-2 sm:pr-2.5 text-xs font-semibold cursor-pointer transition-all ${
-                user
+                section === 'settings'
+                  ? 'border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-300'
+                  : user
                   ? 'border-blue-200 bg-blue-50/80 text-blue-900 hover:bg-blue-100/80'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600'
               }`}
@@ -279,7 +282,7 @@ export function Navbar({
                         className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 cursor-pointer"
                       >
                         <Settings className="h-3.5 w-3.5 text-slate-400" />
-                        <span>Profile &amp; Security Settings</span>
+                        <span>Privacy &amp; Settings</span>
                       </button>
 
                       <button
@@ -361,9 +364,9 @@ export function Navbar({
         </div>
       </div>
 
-      {/* Tablet / Mobile Navigation Strip — horizontally scrollable pill rail on narrow phones, clean 6-col bar on >= 640px */}
+      {/* Tablet / Mobile Navigation Strip — horizontally scrollable pill rail on narrow phones, clean 5-col bar on >= 640px */}
       <div className="lg:hidden border-t border-slate-100 bg-slate-50/80 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 py-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 sm:gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 sm:gap-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;

@@ -59,7 +59,7 @@ const WEEKDAY_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
  * Computes exact local date, weekday, and clock minutes inside a user's IANA timezone
  * (e.g. 'Asia/Karachi'), so cloud servers running on UTC fire reminders at the user's exact local time.
  */
-export function getZonedClockParts(date, timeZone = 'Asia/Karachi') {
+function getZonedClockParts(date, timeZone = 'Asia/Karachi') {
   let tz = String(timeZone || 'Asia/Karachi').trim();
   let formatter;
   try {

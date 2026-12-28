@@ -23,6 +23,16 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      window.__devtrackerInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__devtrackerInstallPrompt = e;
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__devtrackerInstallPrompt = null;
+      });
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

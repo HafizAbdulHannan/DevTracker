@@ -66,6 +66,14 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: 64,
     },
+    preferences: {
+      aiContextAccess: { type: Boolean, default: true },
+      rememberCompilerDrafts: { type: Boolean, default: true },
+      cacheDailyQuotes: { type: Boolean, default: true },
+      defaultFocusMinutes: { type: Number, default: 30, min: 5, max: 240 },
+      weekStartsOn: { type: String, enum: ['monday', 'sunday'], default: 'monday' },
+      timeFormat: { type: String, enum: ['12h', '24h'], default: '12h' },
+    },
     pushSubscriptions: {
       type: [
         {

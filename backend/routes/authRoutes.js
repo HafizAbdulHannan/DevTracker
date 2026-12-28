@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   deactivateAccount,
   deleteAccount,
+  exportUserData,
   getMe,
   login,
   logoutAllSessions,
@@ -38,6 +39,7 @@ router.post('/login', loginLimiter, login);
 router.post('/forgot-password', resetLimiter, requestPasswordReset);
 router.post('/reset-password', resetLimiter, resetPasswordWithOtp);
 router.get('/me', requireAuth, getMe);
+router.get('/export-data', requireAuth, exportUserData);
 router.patch('/profile', requireAuth, updateProfile);
 router.post('/logout-all', requireAuth, logoutAllSessions);
 router.post('/deactivate', requireAuth, deactivateAccount);

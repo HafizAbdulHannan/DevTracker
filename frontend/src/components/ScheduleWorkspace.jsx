@@ -14,7 +14,6 @@ import {
   Grid3X3,
   Loader2,
   Palette,
-  Plus,
   Tag,
   Trash2,
 } from 'lucide-react';

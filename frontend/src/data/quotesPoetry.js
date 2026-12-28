@@ -1,14 +1,3 @@
-export const QUOTE_CATEGORIES = [
-  { id: 'all', label: 'All' },
-  { id: 'hardworking', label: 'Hardworking' },
-  { id: 'consistency', label: 'Consistency' },
-  { id: 'failure', label: 'Failure' },
-  { id: 'trying-again', label: 'Trying Again' },
-  { id: 'working-alone', label: 'Working Alone' },
-  { id: 'sigma', label: 'Sigma Level' },
-  { id: 'success', label: 'Success Level' },
-];
-
 export const QUOTES_AND_POETRY = [
   // --- HARDWORKING ---
   {

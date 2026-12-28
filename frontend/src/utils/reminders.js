@@ -1,13 +1,4 @@
 export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-export const DAY_FULL = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-];
 
 // Mon-first ordering for clean UI weekday pills
 export const WEEKDAYS = [
@@ -61,7 +52,7 @@ export const PRIORITY_STYLES = {
   },
 };
 
-export function formatOrdinal(n) {
+function formatOrdinal(n) {
   const num = Number(n);
   if (num === -1) return 'Last';
   const mod100 = num % 100;
@@ -345,7 +336,7 @@ export function getTaskCreatedISO(task) {
  * Mirrors backend/utils/reminderRules.js so Frontend UI, Calendar, and Browser alerts
  * match the 30-second backend Push/Email scheduler 100%.
  */
-export function evaluateReminderDate(task, rem, isoDate) {
+function evaluateReminderDate(task, rem, isoDate) {
   if (!rem || !rem.enabled) return { matches: false, time: '' };
   const cur = parseIsoUtc(isoDate);
   if (!cur) return { matches: false, time: '' };

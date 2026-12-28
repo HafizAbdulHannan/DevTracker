@@ -20,6 +20,7 @@ import {
   resetPasswordWithCode,
   signupUser,
 } from '../services/api.js';
+import { AVAILABLE_ROLES } from '../data/roleConfig.js';
 
 function getPasswordStrength(pw = '') {
   const hasLen = pw.length >= 8;
@@ -508,14 +509,18 @@ export function AuthModal({
 
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-700">Role</span>
-                <input
-                  type="text"
-                  maxLength={60}
+                <select
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
-                  placeholder="Developer / Student"
-                  className="w-full rounded-xl input-clean px-3 py-2.5 text-xs"
-                />
+                  className="w-full rounded-xl input-clean px-3 py-2.5 text-xs font-medium text-slate-800"
+                >
+                  {AVAILABLE_ROLES.map((r) => (
+                    <option key={r.id} value={r.label}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="block text-[10px] text-slate-400">More roles coming soon</span>
               </label>
             </div>
           ) : null}

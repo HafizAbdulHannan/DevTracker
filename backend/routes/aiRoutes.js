@@ -1,5 +1,8 @@
 import { Router } from 'express';
 import WebSocket from 'ws';
+import User from '../models/User.js';
+import { getDbStatus } from '../config/db.js';
+import { getLocalUsers } from '../utils/localStore.js';
 import { formatLocalDateISO, getAllTasksRaw } from '../controllers/taskController.js';
 import { getAllHabitsRaw } from '../controllers/habitController.js';
 import { taskAppliesToDayBackend } from '../utils/reminderRules.js';
@@ -7,17 +10,17 @@ import { AI_FUNCTION_DECLARATIONS, executeAiToolCall } from '../services/aiActio
 
 const router = Router();
 
-export const GEMINI_CHAT_MODELS = [
+const GEMINI_CHAT_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.1-flash-lite-preview',
 ];
 
-export const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 export const GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
 const GEMINI_LIVE_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
-export const GEMINI_VOICES = [
+const GEMINI_VOICES = [
   { id: 'Puck', label: 'Puck', style: 'Warm & Expressive' },
   { id: 'Kore', label: 'Kore', style: 'Clear & Calm' },
   { id: 'Aoede', label: 'Aoede', style: 'Friendly & Natural' },
@@ -44,6 +47,40 @@ function taskAppliesToDay(task, isoDate) {
 }
 
 export async function gatherLiveContext(ownerId, userName = '') {
+  // Respect user's Privacy setting: AI Workspace Context Access
+  let aiContextAllowed = true;
+  try {
+    if (getDbStatus() === 'mongodb') {
+      const prefDoc = await User.findById(ownerId).select('preferences').lean();
+      if (prefDoc?.preferences?.aiContextAccess === false) aiContextAllowed = false;
+    } else {
+      const u = getLocalUsers().find((x) => String(x._id) === String(ownerId));
+      if (u?.preferences?.aiContextAccess === false) aiContextAllowed = false;
+    }
+  } catch {
+    // default allow if lookup fails transiently
+  }
+
+  if (!aiContextAllowed) {
+    return {
+      firstName: userName ? String(userName).trim().split(/\s+/)[0] : '',
+      contextRestricted: true,
+      totalToday: 0,
+      doneToday: 0,
+      failedToday: 0,
+      pendingToday: 0,
+      todayConsistency: 0,
+      yesterdayConsistency: 0,
+      spentMinutes: 0,
+      targetMinutes: 0,
+      pendingTaskTitles: [],
+      nextTimedTitle: '',
+      nextDailyTitle: '',
+      habitNames: [],
+      bestHabitStreak: 0,
+    };
+  }
+
   const [tasks, habits] = await Promise.all([
     getAllTasksRaw(ownerId),
     getAllHabitsRaw(ownerId),
@@ -501,17 +538,6 @@ function getToneDeliveryCue(tone, language) {
       return `${langCue}, in a warm, natural conversational human voice`;
   }
 }
-
-router.get('/status', (_req, res) => {
-  const configured = Boolean(String(process.env.GEMINI_API_KEY || '').trim());
-  res.json({
-    engine: configured ? 'gemini' : 'local',
-    liveAudioAvailable: configured,
-    ttsAvailable: configured,
-    liveModel: GEMINI_LIVE_MODEL,
-    voices: GEMINI_VOICES,
-  });
-});
 
 router.post('/chat', async (req, res, next) => {
   try {

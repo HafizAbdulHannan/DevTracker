@@ -1,10 +1,7 @@
-const VOICE_PREF_KEY = 'devtracker_preferred_voice';
-
 let activePlaybackId = 0;
 let activePauseTimer = null;
 let activeUtterance = null;
 let cachedVoices = [];
-const voiceListeners = new Set();
 
 function readVoices() {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -18,35 +15,8 @@ function readVoices() {
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   readVoices();
   window.speechSynthesis.onvoiceschanged = () => {
-    const next = readVoices();
-    voiceListeners.forEach((cb) => cb(next));
+    readVoices();
   };
-}
-
-export function subscribeVoices(cb) {
-  voiceListeners.add(cb);
-  return () => voiceListeners.delete(cb);
-}
-
-export function getAvailableVoices() {
-  return readVoices();
-}
-
-export function getSavedVoiceName() {
-  try {
-    return window.localStorage.getItem(VOICE_PREF_KEY) || 'auto';
-  } catch {
-    return 'auto';
-  }
-}
-
-export function setSavedVoiceName(name) {
-  try {
-    if (!name || name === 'auto') window.localStorage.removeItem(VOICE_PREF_KEY);
-    else window.localStorage.setItem(VOICE_PREF_KEY, name);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 export function isSpeechSynthesisSupported() {
@@ -124,32 +94,9 @@ function scoreVoice(voice, language) {
   return score;
 }
 
-export function getRecommendedBilingualVoices() {
-  const voices = readVoices();
-  return voices
-    .filter((v) => /^(ur|hi|en)/i.test(v.lang || '') || /Multilingual/i.test(v.name || ''))
-    .slice()
-    .sort((a, b) => scoreVoice(b, 'mix') - scoreVoice(a, 'mix'));
-}
-
-export function getVoiceShortName(voice) {
-  if (!voice?.name) return 'System Voice';
-  return voice.name
-    .replace(/^Microsoft\s+/i, '')
-    .replace(/\s+Online\s+\(Natural\)/i, ' Neural')
-    .replace(/\s+-\s+.*$/, '')
-    .trim();
-}
-
-export function resolveVoice(language = 'mix', preferredName = '') {
+function resolveVoice(language = 'mix') {
   const voices = readVoices();
   if (voices.length === 0) return null;
-
-  const chosenPref = preferredName || getSavedVoiceName();
-  if (chosenPref && chosenPref !== 'auto') {
-    const manual = voices.find((v) => v.name === chosenPref);
-    if (manual) return manual;
-  }
 
   let best = voices[0];
   let bestScore = -999;
@@ -261,7 +208,7 @@ function getCleanRateForMode(mode) {
 
 export function speakText(
   textOrSpeech,
-  { mode = 'auto', language = 'mix', voiceName = '', onEnd, onError } = {}
+  { mode = 'auto', language = 'mix', onEnd, onError } = {}
 ) {
   if (!isSpeechSynthesisSupported() || !textOrSpeech) {
     if (onEnd) onEnd();
@@ -276,7 +223,7 @@ export function speakText(
   stopSpeaking();
   const playbackId = activePlaybackId;
 
-  const voice = resolveVoice(language, voiceName);
+  const voice = resolveVoice(language);
   const script = pickScriptForVoice(textOrSpeech, voice, language);
   const sentences = splitIntoSentences(script, mode);
 

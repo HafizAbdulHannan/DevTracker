@@ -5,6 +5,8 @@ import {
   Loader2,
   Plus,
   RotateCcw,
+  ShieldBan,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { DAY_SHORT, formatLocalDateISO } from '../utils/reminders.js';
@@ -25,6 +27,7 @@ function getLast7Days() {
 
 export function HabitSection({
   mode,
+  onChangeMode,
   habits,
   loading = false,
   submitting,
@@ -42,6 +45,8 @@ export function HabitSection({
   const [replacement, setReplacement] = useState('');
   const [targetDays, setTargetDays] = useState(21);
 
+  const adoptCount = useMemo(() => habits.filter((h) => h.mode === 'adopt').length, [habits]);
+  const loseCount = useMemo(() => habits.filter((h) => h.mode === 'lose').length, [habits]);
   const filtered = habits.filter((h) => h.mode === mode);
 
   const handleSubmit = async (e) => {
@@ -61,6 +66,59 @@ export function HabitSection({
 
   return (
     <section className="space-y-6 sm:space-y-8 dt-reveal">
+      {/* Unified Habits Mode Switcher: Adopt | Lose */}
+      {typeof onChangeMode === 'function' ? (
+        <div
+          role="tablist"
+          aria-label="Habit mode"
+          className="grid grid-cols-2 gap-1.5 sm:gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs w-full sm:max-w-md"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isAdopt}
+            onClick={() => onChangeMode('adopt')}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl py-2 sm:py-2.5 px-3 sm:px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+              isAdopt
+                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>Adopt Habit</span>
+            <span
+              className={`rounded-md px-1.5 py-0.5 font-mono-code text-[10px] leading-none ${
+                isAdopt ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {adoptCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isAdopt}
+            onClick={() => onChangeMode('lose')}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl py-2 sm:py-2.5 px-3 sm:px-4 text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+              !isAdopt
+                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <ShieldBan className="h-4 w-4 shrink-0" />
+            <span>Lose Habit</span>
+            <span
+              className={`rounded-md px-1.5 py-0.5 font-mono-code text-[10px] leading-none ${
+                !isAdopt ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {loseCount}
+            </span>
+          </button>
+        </div>
+      ) : null}
+
       {/* Clean Add Habit Form (No duplicate heading repeating the page title) */}
       <form onSubmit={handleSubmit} className="rounded-2xl card-clean p-4 sm:p-6 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
