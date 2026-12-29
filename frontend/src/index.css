@@ -387,6 +387,37 @@ html.dark {
   background-image: linear-gradient(135deg, #1d4ed8 0%, #312e81 100%);
 }
 
+/* Pro Account Profile Pill Border — matches the DevTracker logo Royal Cobalt -> Deep Indigo gradient */
+.dt-pro-pill-border {
+  border: 2px solid transparent;
+  background-image:
+    linear-gradient(#eff6ff, #eff6ff),
+    linear-gradient(135deg, #2563eb 0%, #3730a3 100%);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 2px 10px -4px rgba(37, 99, 235, 0.35);
+}
+.dt-pro-pill-border:hover {
+  background-image:
+    linear-gradient(#dbeafe, #dbeafe),
+    linear-gradient(135deg, #1d4ed8 0%, #312e81 100%);
+  box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.45);
+}
+.dark .dt-pro-pill-border {
+  border: 2px solid transparent;
+  background-image:
+    linear-gradient(#10203d, #10203d),
+    linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 2px 12px -4px rgba(59, 130, 246, 0.45);
+}
+.dark .dt-pro-pill-border:hover {
+  background-image:
+    linear-gradient(#15294c, #15294c),
+    linear-gradient(135deg, #60a5fa 0%, #818cf8 100%);
+}
+
 /* Cobalt -> Teal -> Warm Gold gradient on horizontal progress bar tracks */
 .rounded-full.overflow-hidden > .bg-blue-600 {
   background-image: linear-gradient(90deg, #2563eb 0%, #0d9488 68%, #f59e0b 100%);

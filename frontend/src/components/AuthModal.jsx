@@ -251,7 +251,7 @@ export function AuthModal({
                 />
                 <path
                   d="M44 21L53 32L44 43"
-                  stroke="#BFDBFE"
+                  stroke="#FFFFFF"
                   strokeWidth="4.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"

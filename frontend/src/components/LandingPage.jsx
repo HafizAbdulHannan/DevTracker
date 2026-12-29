@@ -72,7 +72,7 @@ export function LandingPage({
             <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20">
               <svg viewBox="0 0 64 64" fill="none" className="h-full w-full p-1.5" aria-hidden="true">
                 <path d="M20 21L11 32L20 43" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M44 21L53 32L44 43" stroke="#BFDBFE" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M44 21L53 32L44 43" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M23 37L29 30L34 35L42 23" stroke="#FFFFFF" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </div>

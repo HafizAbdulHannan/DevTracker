@@ -83,6 +83,7 @@ export function Navbar({
   ];
 
   const isDark = theme === 'dark';
+  const isPro = Boolean(user && (user.plan === 'pro' || user.lifetimePro || user.isAdmin));
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md">
@@ -104,7 +105,7 @@ export function Navbar({
               />
               <path
                 d="M44 21L53 32L44 43"
-                stroke="#BFDBFE"
+                stroke="#FFFFFF"
                 strokeWidth="4.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -233,12 +234,15 @@ export function Navbar({
               aria-haspopup="menu"
               aria-expanded={profileMenuOpen}
               aria-label={user ? `Account menu for ${user.name}` : 'Sign in or sign up'}
-              className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full border p-1 pr-2 sm:pr-2.5 text-xs font-semibold cursor-pointer transition-all ${
-                section === 'settings'
-                  ? 'border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-300'
+              title={isPro ? (user.lifetimePro ? 'Pro · Lifetime Account' : 'Pro Account') : undefined}
+              className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full p-1 pr-2 sm:pr-2.5 text-xs font-semibold cursor-pointer transition-all ${
+                isPro
+                  ? `dt-pro-pill-border text-blue-900 ${section === 'settings' ? 'ring-2 ring-blue-300/60' : ''}`
+                  : section === 'settings'
+                  ? 'border border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-300'
                   : user
-                  ? 'border-blue-200 bg-blue-50/80 text-blue-900 hover:bg-blue-100/80'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600'
+                  ? 'border border-blue-200 bg-blue-50/80 text-blue-900 hover:bg-blue-100/80'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600'
               }`}
             >
               <span
@@ -266,7 +270,17 @@ export function Navbar({
                 {user ? (
                   <>
                     <div className="px-3 py-2.5 border-b border-slate-100">
-                      <p className="text-xs font-bold text-slate-900 truncate">{user.name}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-900 truncate min-w-0">{user.name}</p>
+                        {isPro ? (
+                          <span
+                            title={user.lifetimePro ? 'Lifetime Pro Subscription' : 'Pro Subscription'}
+                            className="shrink-0 inline-flex items-center rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-2xs"
+                          >
+                            Pro
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
                       <span className="mt-1.5 inline-block rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
                         {user.role || 'Developer'}
